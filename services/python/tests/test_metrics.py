@@ -31,7 +31,7 @@ def total(text: str, name: str) -> float:
 def test_latency_histogram_buckets_and_labels():
     client.post("/v1/messages", json=BODY)
     text = scrape()
-    lines = [l for l in text.splitlines() if l.startswith('http_request_duration_seconds_bucket{') and 'route="/v1/messages"' in l]
+    lines = [l for l in text.splitlines() if l.startswith('http_request_duration_seconds_bucket{') and 'route="/v1/messages"' in l and 'status="200"' in l]
     les = [re.search(r'le="([^"]+)"', l).group(1) for l in lines]
     assert [float(x) for x in les if x != "+Inf"] == [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10]
     labels = re.findall(r"(\w+)=", lines[0].split("{", 1)[1])
