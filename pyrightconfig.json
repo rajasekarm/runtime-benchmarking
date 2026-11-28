@@ -1,0 +1,5 @@
+{
+  "venvPath": "services/python",
+  "venv": ".venv",
+  "extraPaths": ["services/python"]
+}
