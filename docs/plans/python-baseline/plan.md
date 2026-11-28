@@ -25,7 +25,7 @@ All Assumed: no code exists yet.
   - `alloc`: `payload_kb × 4` objects of about 256 bytes each, linked in a chain and dropped at the end of the request; `cyclic: true` links the last object back to the first so only the cycle collector can free it
 - R3: `GET /metrics` exposes request latency, process CPU and RSS, and GC activity, with no per-request ids as labels — Assumed
   - `http_request_duration_seconds{method,route,status}` histogram, buckets `[0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10]`; `route` is the path template, unknown paths → `unmatched`
-  - `process_cpu_seconds_total`, `process_resident_memory_bytes` (Linux; absent on macOS), `python_gc_collections_total`, `python_gc_objects_collected_total` (prometheus_client defaults)
+  - `process_cpu_seconds_total`, `process_resident_memory_bytes` (both Linux only; prometheus_client emits neither on macOS), `python_gc_collections_total`, `python_gc_objects_collected_total` (prometheus_client defaults)
   - `python_gc_pause_seconds{generation}` histogram and `python_allocated_blocks` gauge (added)
   - `LAB_GC_TRACE=<path>` appends one CSV row per collection: `ts,generation,duration_s,collected,blocks_before,blocks_after`
 - R4: one command records the baseline: 100, 500 and 1000 RPS, 3 runs each, `minimal` mode, 1 CPU and 1 GiB container, into `experiments/00-baseline/README.md` on the spec §12 template — Assumed
@@ -47,8 +47,8 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 
 | Task | Do | Req | Files | Depends | Verify | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | uv project with FastAPI + Uvicorn: `/health`, `POST /v1/messages` with validation, the 400 error body, usage, and the four workload modes; `make run-python`, `make test-python`, `make calibrate-python` | R1, R2 | `services/python/pyproject.toml` (new), `services/python/app/` (new), `services/python/tests/test_api.py` (new), `Makefile` (new) | None | `uv run --project services/python pytest services/python/tests/test_api.py` → passes: example request 200 with 8/5 usage; `duration_ms` 1001, `mode: "stream"`, missing `request_id`, unknown field, 65 messages each 400 with the error body; `cpu` 50 ms takes 40–60 ms process time; `io` 50 ms ≥ 50 ms wall and < 5 ms CPU; `alloc` called directly with `cyclic: true` then `gc.collect()` → > 0, with `cyclic: false` → 0. `make calibrate-python` prints an iterations-per-ms figure | In review |
-| T2 | `/metrics` with the latency histogram, `python_gc_pause_seconds`, `python_allocated_blocks`, and the `LAB_GC_TRACE` CSV | R3 | `services/python/app/`, `services/python/tests/test_metrics.py` (new) | T1 | `uv run --project services/python pytest services/python/tests/test_metrics.py` → passes: histogram has the 14 buckets and labels `method,route,status`; `/nope` counted under `route="unmatched"`; no `request_id` in any label; 200 `cyclic: true` alloc requests raise `python_gc_pause_seconds_count` and `python_gc_objects_collected_total`; with `LAB_GC_TRACE` set the CSV has rows with `blocks_after` < `blocks_before` | Draft |
+| T1 | uv project with FastAPI + Uvicorn: `/health`, `POST /v1/messages` with validation, the 400 error body, usage, and the four workload modes; `make run-python`, `make test-python`, `make calibrate-python` | R1, R2 | `services/python/pyproject.toml` (new), `services/python/app/` (new), `services/python/tests/test_api.py` (new), `Makefile` (new) | None | `uv run --project services/python pytest services/python/tests/test_api.py` → passes: example request 200 with 8/5 usage; `duration_ms` 1001, `mode: "stream"`, missing `request_id`, unknown field, 65 messages each 400 with the error body; `cpu` 50 ms takes 40–60 ms process time; `io` 50 ms ≥ 50 ms wall and < 5 ms CPU; `alloc` called directly with `cyclic: true` then `gc.collect()` → > 0, with `cyclic: false` → 0. `make calibrate-python` prints an iterations-per-ms figure | Done |
+| T2 | `/metrics` with the latency histogram, `python_gc_pause_seconds`, `python_allocated_blocks`, and the `LAB_GC_TRACE` CSV | R3 | `services/python/app/`, `services/python/tests/test_metrics.py` (new) | T1 | `uv run --project services/python pytest services/python/tests/test_metrics.py` → passes: histogram has the 14 buckets and labels `method,route,status`; `/nope` counted under `route="unmatched"`; no `request_id` in any label; 200 `cyclic: true` alloc requests raise `python_gc_pause_seconds_count` and `python_gc_objects_collected_total`; with `LAB_GC_TRACE` set the CSV has rows with `blocks_after` < `blocks_before` | Done |
 
 ### M1/T1 notes
 
@@ -111,8 +111,11 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 
 ## Open questions
 
-None for this plan. Later: the Linux VM for primary numbers (provider, size, who provisions it).
+- Proposed R6: the spec §3.1 example request sent verbatim (with `stream_chunks` and `chunk_interval_ms`) is accepted, those two fields ignored or bounds-checked until streaming lands; today it returns 400 because unknown fields are rejected. Affects the M1 Demo command, which must strip them meanwhile (found during M1/T1).
+- Later: the Linux VM for primary numbers (provider, size, who provisions it).
 
 ## Progress
 
-- Not started
+- 2026-11-28 M1/T1 Done — `uv run --project services/python pytest services/python/tests/test_api.py` → 22 passed; `make calibrate-python` → CPU_ITERS_PER_MS=5.518 (default 5.37 from 3 subagent runs, within 3%) (97159e7)
+- 2026-11-28 M1/T2 Done — `uv run --project services/python pytest services/python/tests/test_metrics.py` → 6 passed (test_api.py still 22 passed); sample trace `gc.collect()` collected 256, blocks 197083 → 196432, so `sys.getallocatedblocks()` shows reclamation; process_* series skipped on macOS (bc6bc3b)
+- 2026-11-28 M1 Demo passed — `make run-python`; spec example (mode minimal, streaming fields removed per Proposed R6) → 200 with `input_units` 8, `output_units` 5; `/metrics | grep -c http_request_duration_seconds_bucket` → 30; awaiting user acceptance
