@@ -96,7 +96,7 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 - [x] R1 `POST /v1/messages` returns the spec response and the 400 error body for every invalid case listed.
 - [x] R2 the four modes do their stated work; `cpu` 50 ms costs 40–60 ms CPU, `io` 50 ms costs under 5 ms CPU.
 - [x] R3 `/metrics` exposes latency, CPU, RSS and GC series; `LAB_GC_TRACE` writes per-collection rows.
-- [x] R4 `experiments/00-baseline/README.md` records 3 runs at each of 100, 500 and 1000 RPS, labelled relative.
+- [ ] R4 (written-up results removed, D10) `experiments/00-baseline/README.md` records 3 runs at each of 100, 500 and 1000 RPS, labelled relative.
 - [ ] R5 (user-owned, D9) `experiments/03-allocation-gc/heap.png` shows live heap reclaimed against RSS, with the README's numbers.
 
 ## Decisions
@@ -109,6 +109,7 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 - D6: experiment folders follow the spec §6 names (`00-baseline`, `03-allocation-gc`).
 - D8: the spec §3.1 example's `stream_chunks` and `chunk_interval_ms` stay rejected as unknown fields; the M1 Demo and the k6 body use the example without them (user, 2026-11-28, resolving Proposed R6).
 - D9: M3 (the GC experiment, plot script and chart) is removed from this plan's PR; the user runs the measurement and adds it themselves, using the app's GC instrumentation from M1/T2 (user, 2026-11-28).
+- D10: `experiments/` (baseline README and raw runs) is removed; results will be viewed in Grafana instead, which needs its own task (user, 2026-11-28).
 - D7: the harness, full contract, streaming, `mixed`, retained registry, Grafana, instrumentation-off run, `/debug/gc` and body-size limit move to the plan written before Rust, because none of them is needed to measure Python alone (user, 2026-11-28).
 
 ## Open questions
@@ -127,3 +128,4 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 - 2026-11-28 M3 Demo passed — heap.png: cyclic live heap sawtooths with drops at collection markers while RSS stays within ~1 MiB under load; acyclic shown alongside; awaiting user acceptance
 - 2026-11-28 Full suite `uv run --project services/python pytest services/python/tests` → 1 failed: the bucket test in `test_metrics.py` also matched the status-400 series created by `test_api.py`; fixed by filtering to `status="200"` → 28 passed (test-only change, app unchanged)
 - 2026-11-28 M3/T1 reverted at user request (D9) — `make exp-alloc-gc`, `plot-gc.py` and `experiments/03-allocation-gc/` removed; full suite → 28 passed (68fed9c)
+- 2026-11-28 `experiments/` removed at user request (D10); `make bench-baseline`, `load/k6/messages.js` and `profiling/scripts/sample.py` kept (df0cbcf)
