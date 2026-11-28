@@ -1,0 +1,14 @@
+[project]
+name = "runtime-lab-python"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = ["fastapi", "uvicorn[standard]"]
+
+[dependency-groups]
+dev = ["pytest", "httpx"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
