@@ -1,5 +1,7 @@
 # Python baseline: build the API, load test it, measure it
 
+**Status:** Closed 2026-11-28. M1 and M2 are done and accepted, and the app is merged to `main` (rajasekarm/runtime-benchmarking#1). M3 was removed (D9); M2's load-test tooling and results were removed (D10, D11). Load testing and visualisation continue in `docs/plans/observability/plan.md`.
+
 ## Goal
 
 Run the Python Messages API in a 1-CPU container, load it with k6 at 100, 500 and 1000 RPS, and read a recorded baseline of latency, CPU and RSS, plus a chart of the garbage collector reclaiming live heap against RSS.
@@ -39,7 +41,7 @@ All Assumed: no code exists yet.
 
 ## Graph
 
-M1/T1 → M1/T2 → M2/T1 → M3/T1
+M1/T1 → M1/T2 → M2/T1 (M3/T1 removed, D9)
 
 ## M1: The API answers per contract and exposes its metrics
 
@@ -77,27 +79,18 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 - **Approach:** the sampler scrapes `process_cpu_seconds_total` and `process_resident_memory_bytes` from `/metrics` every second, because the service already reports them inside its Linux container; no cgroup or `docker exec` sampling.
 - **Constraints:** k6 runs on the host and shares cores with the Docker VM; the README says so.
 
-## M3: The collector is seen reclaiming live heap against RSS
+## M3: Removed (D9)
 
-**Demo:** `make exp-alloc-gc` finishes and `experiments/03-allocation-gc/heap.png` shows the cyclic run's live heap dropping at collection markers while RSS stays near flat, next to the acyclic run.
-
-| Task | Do | Req | Files | Depends | Verify | Status |
-| --- | --- | --- | --- | --- | --- | --- |
-| T1 | `make exp-alloc-gc`: acyclic and cyclic `alloc` runs (200 RPS, `payload_kb` 64, 60 s, then 30 s idle) with `LAB_GC_TRACE` and the sampler on; plot script; README | R5 | `Makefile`, `profiling/scripts/plot-gc.py` (new), `experiments/03-allocation-gc/README.md` (new), `experiments/03-allocation-gc/heap.png` (new), `experiments/03-allocation-gc/runs/` (new) | M2/T1 | `make exp-alloc-gc` → two run dirs each with a k6 summary, sampler CSV and `gc-trace.csv`; the cyclic trace has rows with `collected` > 0 and `blocks_after` < `blocks_before`; `uv run profiling/scripts/plot-gc.py experiments/03-allocation-gc/runs` writes `heap.png`; README states collections per second, mean objects collected, pause P99, RSS steady and idle, and the acyclic/cyclic collected ratio | Draft |
-
-### M3/T1 notes
-
-- **Approach:** reuse `load/k6/messages.js` with mode and payload env knobs; matplotlib via PEP 723 inline metadata in the plot script, so no project gains a dependency.
-- **Edge cases:** if RSS does drop, report it; the chart shows whatever was recorded.
+The GC reclamation experiment (heap against RSS) is user-owned: the user runs the measurement with the app's GC instrumentation from M1/T2. The original task, its run and its revert are in git history and in Progress below.
 
 ## Done when
 
-- [ ] M1 and M2 demos pass and are accepted; M3 is user-owned (D9).
+- [x] M1 and M2 demos pass and are accepted (M3 removed, D9).
 - [x] R1 `POST /v1/messages` returns the spec response and the 400 error body for every invalid case listed.
 - [x] R2 the four modes do their stated work; `cpu` 50 ms costs 40–60 ms CPU, `io` 50 ms costs under 5 ms CPU.
 - [x] R3 `/metrics` exposes latency, CPU, RSS and GC series; `LAB_GC_TRACE` writes per-collection rows.
-- [ ] R4 (load-test tooling and results removed, D10, D11) `experiments/00-baseline/README.md` records 3 runs at each of 100, 500 and 1000 RPS, labelled relative.
-- [ ] R5 (user-owned, D9) `experiments/03-allocation-gc/heap.png` shows live heap reclaimed against RSS, with the README's numbers.
+- [ ] R4 — superseded: delivered in M2, then removed (D10, D11); load testing continues in the observability plan. Original: `experiments/00-baseline/README.md` records 3 runs at each of 100, 500 and 1000 RPS, labelled relative.
+- [ ] R5 — not done in this plan: user-owned (D9). Original: `experiments/03-allocation-gc/heap.png` shows live heap reclaimed against RSS, with the README's numbers.
 
 ## Decisions
 
@@ -115,7 +108,7 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 
 ## Open questions
 
-- Proposed R7: the README's numbers are reproducible from the repo: a summary script under `profiling/scripts/` turns `runs/*.json` + `*.csv` into the per-run and median tables; today they came from a script in the session scratchpad (found during M2/T1).
+- None. (Proposed R7 dropped: the baseline README it would regenerate was removed, D10.)
 - Later: the Linux VM for primary numbers (provider, size, who provisions it).
 
 ## Progress
@@ -131,3 +124,4 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 - 2026-11-28 M3/T1 reverted at user request (D9) — `make exp-alloc-gc`, `plot-gc.py` and `experiments/03-allocation-gc/` removed; full suite → 28 passed (68fed9c)
 - 2026-11-28 `experiments/` removed at user request (D10); `make bench-baseline`, `load/k6/messages.js` and `profiling/scripts/sample.py` kept (df0cbcf)
 - 2026-11-28 Non-app tooling removed at user request (D11): `load/`, `profiling/`, `docker-compose.yml`, `bench-baseline`; `make test-python` → 28 passed; `docker build services/python` succeeds (10f0e6d)
+- 2026-11-28 Plan closed at user request — M1, M2 done and accepted; M3 removed (D9); R4 superseded by `docs/plans/observability/plan.md`, R5 user-owned
