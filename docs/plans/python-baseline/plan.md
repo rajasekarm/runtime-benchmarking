@@ -70,7 +70,7 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 
 | Task | Do | Req | Files | Depends | Verify | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | Dockerfile and compose service (1 CPU, 1 GiB, 1 worker, `runs/` bind mount), k6 arrival-rate script, a 1 s `/metrics` sampler writing CPU and RSS to CSV, `make bench-baseline`, and the README | R4 | `services/python/Dockerfile` (new), `docker-compose.yml` (new), `load/k6/messages.js` (new), `profiling/scripts/sample.py` (new), `Makefile`, `experiments/00-baseline/README.md` (new), `experiments/00-baseline/runs/` (new) | M1/T2 | `docker compose up -d python` then `docker inspect` shows NanoCpus 1000000000 and Memory 1073741824; `k6 run -e RPS=100 -e DURATION=10s load/k6/messages.js` → 0 failed requests and a summary JSON; `make bench-baseline` → 9 k6 summaries and 9 sampler CSVs under `runs/`; README has P99 for all three rates, CPU seconds per request, RSS steady and idle, the environment block, and the word `relative` | In progress |
+| T1 | Dockerfile and compose service (1 CPU, 1 GiB, 1 worker, `runs/` bind mount), k6 arrival-rate script, a 1 s `/metrics` sampler writing CPU and RSS to CSV, `make bench-baseline`, and the README | R4 | `services/python/Dockerfile` (new), `docker-compose.yml` (new), `load/k6/messages.js` (new), `profiling/scripts/sample.py` (new), `Makefile`, `experiments/00-baseline/README.md` (new), `experiments/00-baseline/runs/` (new) | M1/T2 | `docker compose up -d python` then `docker inspect` shows NanoCpus 1000000000 and Memory 1073741824; `k6 run -e RPS=100 -e DURATION=10s load/k6/messages.js` → 0 failed requests and a summary JSON; `make bench-baseline` → 9 k6 summaries and 9 sampler CSVs under `runs/`; README has P99 for all three rates, CPU seconds per request, RSS steady and idle, the environment block, and the word `relative` | Done |
 
 ### M2/T1 notes
 
@@ -83,7 +83,7 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 
 | Task | Do | Req | Files | Depends | Verify | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | `make exp-alloc-gc`: acyclic and cyclic `alloc` runs (200 RPS, `payload_kb` 64, 60 s, then 30 s idle) with `LAB_GC_TRACE` and the sampler on; plot script; README | R5 | `Makefile`, `profiling/scripts/plot-gc.py` (new), `experiments/03-allocation-gc/README.md` (new), `experiments/03-allocation-gc/heap.png` (new), `experiments/03-allocation-gc/runs/` (new) | M2/T1 | `make exp-alloc-gc` → two run dirs each with a k6 summary, sampler CSV and `gc-trace.csv`; the cyclic trace has rows with `collected` > 0 and `blocks_after` < `blocks_before`; `uv run profiling/scripts/plot-gc.py experiments/03-allocation-gc/runs` writes `heap.png`; README states collections per second, mean objects collected, pause P99, RSS steady and idle, and the acyclic/cyclic collected ratio | Draft |
+| T1 | `make exp-alloc-gc`: acyclic and cyclic `alloc` runs (200 RPS, `payload_kb` 64, 60 s, then 30 s idle) with `LAB_GC_TRACE` and the sampler on; plot script; README | R5 | `Makefile`, `profiling/scripts/plot-gc.py` (new), `experiments/03-allocation-gc/README.md` (new), `experiments/03-allocation-gc/heap.png` (new), `experiments/03-allocation-gc/runs/` (new) | M2/T1 | `make exp-alloc-gc` → two run dirs each with a k6 summary, sampler CSV and `gc-trace.csv`; the cyclic trace has rows with `collected` > 0 and `blocks_after` < `blocks_before`; `uv run profiling/scripts/plot-gc.py experiments/03-allocation-gc/runs` writes `heap.png`; README states collections per second, mean objects collected, pause P99, RSS steady and idle, and the acyclic/cyclic collected ratio | Ready |
 
 ### M3/T1 notes
 
@@ -112,6 +112,7 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 
 ## Open questions
 
+- Proposed R6: the README's numbers are reproducible from the repo: a summary script under `profiling/scripts/` turns `runs/*.json` + `*.csv` into the per-run and median tables; today they came from a script in the session scratchpad (found during M2/T1).
 - Later: the Linux VM for primary numbers (provider, size, who provisions it).
 
 ## Progress
@@ -119,3 +120,5 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 - 2026-11-28 M1/T1 Done — `uv run --project services/python pytest services/python/tests/test_api.py` → 22 passed; `make calibrate-python` → CPU_ITERS_PER_MS=5.518 (default 5.37 from 3 subagent runs, within 3%) (97159e7)
 - 2026-11-28 M1/T2 Done — `uv run --project services/python pytest services/python/tests/test_metrics.py` → 6 passed (test_api.py still 22 passed); sample trace `gc.collect()` collected 256, blocks 197083 → 196432, so `sys.getallocatedblocks()` shows reclamation; process_* series skipped on macOS (bc6bc3b)
 - 2026-11-28 M1 Demo passed — `make run-python`; spec example (mode minimal, streaming fields removed per Proposed R6) → 200 with `input_units` 8, `output_units` 5; `/metrics | grep -c http_request_duration_seconds_bucket` → 30; accepted by user 2026-11-28
+- 2026-11-28 M2/T1 Done — subagent ran full `make bench-baseline` → exit 0, 9 json + 9 csv; I re-checked: `docker inspect` → NanoCpus=1000000000 Memory=1073741824, `process_*` present in container, k6 smoke (RPS=100, 10 s) → 0 fails of 1001, P99 6.79 ms, README P99 medians match run JSON (8.55 / 8.08 / 21.6 ms); full bench not re-run by coordinator (would overwrite recorded runs) (2c434ec)
+- 2026-11-28 M2 Demo — evidence is the subagent's full run above plus the checks; awaiting user acceptance
