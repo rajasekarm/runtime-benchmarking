@@ -1,0 +1,22 @@
+services:
+  python:
+    build: services/python
+    image: runtime-lab-python
+    ports: ["127.0.0.1:8001:8001"]
+    cpus: 1
+    mem_limit: 1g
+    environment:
+      CPU_ITERS_PER_MS: ${CPU_ITERS_PER_MS:-5.37}
+      LAB_GC_TRACE: ${LAB_GC_TRACE:-}
+    volumes:
+      - ${RUNS_DIR:-./runs}:/runs
+
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    ports: ["127.0.0.1:3002:3000"]
