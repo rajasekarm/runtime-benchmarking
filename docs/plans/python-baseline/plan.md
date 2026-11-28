@@ -70,7 +70,7 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 
 | Task | Do | Req | Files | Depends | Verify | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | Dockerfile and compose service (1 CPU, 1 GiB, 1 worker, `runs/` bind mount), k6 arrival-rate script, a 1 s `/metrics` sampler writing CPU and RSS to CSV, `make bench-baseline`, and the README | R4 | `services/python/Dockerfile` (new), `docker-compose.yml` (new), `load/k6/messages.js` (new), `profiling/scripts/sample.py` (new), `Makefile`, `experiments/00-baseline/README.md` (new), `experiments/00-baseline/runs/` (new) | M1/T2 | `docker compose up -d python` then `docker inspect` shows NanoCpus 1000000000 and Memory 1073741824; `k6 run -e RPS=100 -e DURATION=10s load/k6/messages.js` → 0 failed requests and a summary JSON; `make bench-baseline` → 9 k6 summaries and 9 sampler CSVs under `runs/`; README has P99 for all three rates, CPU seconds per request, RSS steady and idle, the environment block, and the word `relative` | Draft |
+| T1 | Dockerfile and compose service (1 CPU, 1 GiB, 1 worker, `runs/` bind mount), k6 arrival-rate script, a 1 s `/metrics` sampler writing CPU and RSS to CSV, `make bench-baseline`, and the README | R4 | `services/python/Dockerfile` (new), `docker-compose.yml` (new), `load/k6/messages.js` (new), `profiling/scripts/sample.py` (new), `Makefile`, `experiments/00-baseline/README.md` (new), `experiments/00-baseline/runs/` (new) | M1/T2 | `docker compose up -d python` then `docker inspect` shows NanoCpus 1000000000 and Memory 1073741824; `k6 run -e RPS=100 -e DURATION=10s load/k6/messages.js` → 0 failed requests and a summary JSON; `make bench-baseline` → 9 k6 summaries and 9 sampler CSVs under `runs/`; README has P99 for all three rates, CPU seconds per request, RSS steady and idle, the environment block, and the word `relative` | In progress |
 
 ### M2/T1 notes
 
@@ -93,9 +93,9 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 ## Done when
 
 - [ ] M1, M2 and M3 demos pass and are accepted.
-- [ ] R1 `POST /v1/messages` returns the spec response and the 400 error body for every invalid case listed.
-- [ ] R2 the four modes do their stated work; `cpu` 50 ms costs 40–60 ms CPU, `io` 50 ms costs under 5 ms CPU.
-- [ ] R3 `/metrics` exposes latency, CPU, RSS and GC series; `LAB_GC_TRACE` writes per-collection rows.
+- [x] R1 `POST /v1/messages` returns the spec response and the 400 error body for every invalid case listed.
+- [x] R2 the four modes do their stated work; `cpu` 50 ms costs 40–60 ms CPU, `io` 50 ms costs under 5 ms CPU.
+- [x] R3 `/metrics` exposes latency, CPU, RSS and GC series; `LAB_GC_TRACE` writes per-collection rows.
 - [ ] R4 `experiments/00-baseline/README.md` records 3 runs at each of 100, 500 and 1000 RPS, labelled relative.
 - [ ] R5 `experiments/03-allocation-gc/heap.png` shows live heap reclaimed against RSS, with the README's numbers.
 
@@ -107,15 +107,15 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 - D4: GC reclamation is shown at heap level per collection (`gc.callbacks` + `sys.getallocatedblocks()`) with RSS alongside, because pymalloc rarely returns freed arenas and RSS alone would hide it.
 - D5: the strict "acyclic → 0 collected" check calls the alloc function directly; HTTP runs only report the ratio, because FastAPI and asyncio create their own cycles per request.
 - D6: experiment folders follow the spec §6 names (`00-baseline`, `03-allocation-gc`).
+- D8: the spec §3.1 example's `stream_chunks` and `chunk_interval_ms` stay rejected as unknown fields; the M1 Demo and the k6 body use the example without them (user, 2026-11-28, resolving Proposed R6).
 - D7: the harness, full contract, streaming, `mixed`, retained registry, Grafana, instrumentation-off run, `/debug/gc` and body-size limit move to the plan written before Rust, because none of them is needed to measure Python alone (user, 2026-11-28).
 
 ## Open questions
 
-- Proposed R6: the spec §3.1 example request sent verbatim (with `stream_chunks` and `chunk_interval_ms`) is accepted, those two fields ignored or bounds-checked until streaming lands; today it returns 400 because unknown fields are rejected. Affects the M1 Demo command, which must strip them meanwhile (found during M1/T1).
 - Later: the Linux VM for primary numbers (provider, size, who provisions it).
 
 ## Progress
 
 - 2026-11-28 M1/T1 Done — `uv run --project services/python pytest services/python/tests/test_api.py` → 22 passed; `make calibrate-python` → CPU_ITERS_PER_MS=5.518 (default 5.37 from 3 subagent runs, within 3%) (97159e7)
 - 2026-11-28 M1/T2 Done — `uv run --project services/python pytest services/python/tests/test_metrics.py` → 6 passed (test_api.py still 22 passed); sample trace `gc.collect()` collected 256, blocks 197083 → 196432, so `sys.getallocatedblocks()` shows reclamation; process_* series skipped on macOS (bc6bc3b)
-- 2026-11-28 M1 Demo passed — `make run-python`; spec example (mode minimal, streaming fields removed per Proposed R6) → 200 with `input_units` 8, `output_units` 5; `/metrics | grep -c http_request_duration_seconds_bucket` → 30; awaiting user acceptance
+- 2026-11-28 M1 Demo passed — `make run-python`; spec example (mode minimal, streaming fields removed per Proposed R6) → 200 with `input_units` 8, `output_units` 5; `/metrics | grep -c http_request_duration_seconds_bucket` → 30; accepted by user 2026-11-28
