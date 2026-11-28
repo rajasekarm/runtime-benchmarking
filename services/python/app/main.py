@@ -4,10 +4,13 @@ import os
 import time
 from typing import Annotated, Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
+
+from app.metrics import REQUEST_DURATION
 
 # Measured on the dev Mac (Apple M4 Pro) with `make calibrate-python`.
 CPU_ITERS_PER_MS = float(os.environ.get("CPU_ITERS_PER_MS", "5.37"))
@@ -97,6 +100,17 @@ def alloc_work(payload_kb: int, cyclic: bool) -> None:
 app = FastAPI()
 
 
+@app.middleware("http")
+async def record_latency(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    route = request.scope.get("route")
+    REQUEST_DURATION.labels(request.method, route.path if route else "unmatched", str(response.status_code)).observe(
+        time.perf_counter() - start
+    )
+    return response
+
+
 @app.exception_handler(RequestValidationError)
 async def invalid_request(_, exc: RequestValidationError):
     e = exc.errors()[0]
@@ -110,6 +124,11 @@ async def invalid_request(_, exc: RequestValidationError):
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+@app.get("/metrics")
+async def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.post("/v1/messages")
