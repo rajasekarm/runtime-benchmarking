@@ -3,7 +3,7 @@ import gc
 import time
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from app.main import alloc_work, app
 

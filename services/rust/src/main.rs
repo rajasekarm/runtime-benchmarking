@@ -1,12 +1,13 @@
 use std::{cell::RefCell, rc::{Rc, Weak}, sync::LazyLock, time::Instant};
 
-use axum::{
-    body::Bytes, extract::Request, http::StatusCode, middleware::{self, Next}, response::{IntoResponse, Response},
-    routing::{get, post}, Json, Router,
-};
+use std::convert::Infallible;
+
+use http_body_util::{BodyExt, Full};
+use hyper::{body::{Bytes, Incoming}, server::conn::http1, service::service_fn, Method, Request, Response, StatusCode};
+use hyper_util::rt::TokioIo;
 use prometheus::{register_histogram_vec, HistogramVec, TextEncoder};
-use serde::Deserialize;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
+use tokio::net::TcpListener;
 
 const REPLY: &str = "Processed message";
 
@@ -64,6 +65,7 @@ enum Mode { Minimal, Alloc } // cpu/io/stream are unknown variants → 400
 #[serde(deny_unknown_fields)]
 struct Workload {
     mode: Mode,
+    // absent → default; explicit null → 400 (f64/bool do not deserialize from null)
     #[serde(default)]
     duration_ms: f64,
     #[serde(default)]
@@ -158,22 +160,34 @@ fn alloc_work(payload_kb: usize, cyclic: bool) {
     drop(std::hint::black_box(head));
 }
 
-fn handle(body: &[u8]) -> (StatusCode, Value) {
+#[derive(Serialize)]
+struct Reply<'a> { request_id: &'a str, status: &'static str, message: Out, usage: Usage }
+#[derive(Serialize)]
+struct Out { role: &'static str, content: &'static str }
+#[derive(Serialize)]
+struct Usage { input_units: usize, output_units: usize }
+#[derive(Serialize)]
+struct ErrorBody { r#type: &'static str, error: ErrorDetail }
+#[derive(Serialize)]
+struct ErrorDetail { r#type: &'static str, message: String }
+
+/// POST /v1/messages: status and the JSON body, serialized once.
+fn messages(body: &[u8]) -> (StatusCode, Vec<u8>) {
     match parse(body) {
-        Err(msg) => (
+        Err(message) => (
             StatusCode::BAD_REQUEST,
-            json!({"type": "error", "error": {"type": "invalid_request_error", "message": msg}}),
+            serde_json::to_vec(&ErrorBody { r#type: "error", error: ErrorDetail { r#type: "invalid_request_error", message } }).unwrap(),
         ),
         Ok((r, payload_kb, input_units)) => {
             if r.workload.mode == Mode::Alloc {
                 alloc_work(payload_kb, r.workload.cyclic);
             }
-            (StatusCode::OK, json!({
-                "request_id": r.request_id,
-                "status": "completed",
-                "message": {"role": "assistant", "content": REPLY},
-                "usage": {"input_units": input_units, "output_units": REPLY.len().div_ceil(4)},
-            }))
+            (StatusCode::OK, serde_json::to_vec(&Reply {
+                request_id: &r.request_id,
+                status: "completed",
+                message: Out { role: "assistant", content: REPLY },
+                usage: Usage { input_units, output_units: REPLY.len().div_ceil(4) },
+            }).unwrap())
         }
     }
 }
@@ -182,37 +196,48 @@ fn render_metrics() -> String {
     TextEncoder::new().encode_to_string(&prometheus::gather()).unwrap()
 }
 
-async fn observe(req: Request, next: Next) -> Response {
+async fn handle(req: Request<Incoming>) -> Result<Response<Full<Bytes>>, Infallible> {
     let start = Instant::now();
-    let method = req.method().to_string();
-    let route = match req.uri().path() {
-        p @ ("/v1/messages" | "/health" | "/metrics") => p.to_owned(),
-        _ => "unmatched".to_owned(),
+    let method = req.method().clone();
+    let (route, status, ctype, body) = match (&method, req.uri().path()) {
+        (&Method::POST, "/v1/messages") => {
+            let (s, b) = match req.into_body().collect().await {
+                Ok(c) => messages(&c.to_bytes()),
+                Err(_) => (StatusCode::BAD_REQUEST, Vec::new()), // client aborted mid-body
+            };
+            ("/v1/messages", s, "application/json", b)
+        }
+        (&Method::GET, "/health") => ("/health", StatusCode::OK, "application/json", br#"{"status":"ok"}"#.to_vec()),
+        (&Method::GET, "/metrics") => ("/metrics", StatusCode::OK, "text/plain; version=0.0.4", render_metrics().into_bytes()),
+        _ => ("unmatched", StatusCode::NOT_FOUND, "application/json", br#"{"detail":"Not Found"}"#.to_vec()),
     };
-    let res = next.run(req).await;
-    DURATION.with_label_values(&[method.as_str(), route.as_str(), res.status().as_str()]).observe(start.elapsed().as_secs_f64());
-    res
-}
-
-fn app() -> Router {
-    Router::new()
-        .route("/v1/messages", post(|body: Bytes| async move { let (s, v) = handle(&body); (s, Json(v)) }))
-        .route("/health", get(|| async { Json(json!({"status": "ok"})) }))
-        .route("/metrics", get(|| async { ([("content-type", "text/plain; version=0.0.4")], render_metrics()).into_response() }))
-        .layer(middleware::from_fn(observe))
+    let res = Response::builder().status(status).header("content-type", ctype).body(Full::new(Bytes::from(body))).unwrap();
+    DURATION.with_label_values(&[method.as_str(), route, status.as_str()]).observe(start.elapsed().as_secs_f64());
+    Ok(res)
 }
 
 #[tokio::main] // worker threads = std::thread::available_parallelism(), which honours the cgroup CPU quota
 async fn main() {
     let port = std::env::var("PORT").unwrap_or_else(|_| "8004".into());
-    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}")).await.unwrap();
+    let listener = TcpListener::bind(format!("0.0.0.0:{port}")).await.unwrap();
     println!("listening on 0.0.0.0:{port} tokio worker threads={}", tokio::runtime::Handle::current().metrics().num_workers());
-    axum::serve(listener, app()).await.unwrap();
+    loop {
+        let Ok((stream, _)) = listener.accept().await else { continue };
+        tokio::spawn(async move {
+            let _ = http1::Builder::new().serve_connection(TokioIo::new(stream), service_fn(handle)).await;
+        });
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Value};
+
+    fn handle(body: &[u8]) -> (StatusCode, Value) {
+        let (s, b) = messages(body);
+        (s, serde_json::from_slice(&b).unwrap())
+    }
 
     const EXAMPLE: &str = r#"{"request_id":"req-000001","conversation_id":"conv-000001",
         "messages":[{"role":"user","content":"Summarise the following text"}],
@@ -237,6 +262,13 @@ mod tests {
             let (s, v) = handle(with_workload(w).as_bytes());
             assert_eq!(s, StatusCode::BAD_REQUEST, "{w}");
             assert_eq!(v["error"]["type"], "invalid_request_error");
+        }
+    }
+
+    #[test]
+    fn null_workload_fields_rejected() {
+        for w in [r#"{"mode":"alloc","cyclic":null}"#, r#"{"mode":"minimal","duration_ms":null}"#, r#"{"mode":"minimal","payload_kb":null}"#] {
+            assert_eq!(handle(with_workload(w).as_bytes()).0, StatusCode::BAD_REQUEST, "{w}");
         }
     }
 

@@ -3,13 +3,12 @@ name = "runtime-lab-python"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-    "fastapi",
     "prometheus-client>=0.26.0",
     "uvicorn[standard]",
 ]
 
 [dependency-groups]
-dev = ["pytest", "httpx"]
+dev = ["pytest", "httpx", "starlette"]
 
 [tool.uv]
 package = false

@@ -1,3 +1,4 @@
-import { build } from './app.js'
+import { createServer } from 'node:http'
+import { handler } from './app.js'
 
-await build().listen({ host: '0.0.0.0', port: Number(process.env.PORT ?? 8002) })
+createServer(handler).listen(Number(process.env.PORT ?? 8002), '0.0.0.0')

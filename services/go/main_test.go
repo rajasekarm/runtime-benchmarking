@@ -20,20 +20,22 @@ func do(t *testing.T, h http.Handler, method, path, body string) (int, string) {
 func TestMessages(t *testing.T) {
 	h := newHandler()
 	code, body := do(t, h, "POST", "/v1/messages", example)
-	want := `{"message":{"content":"Processed message","role":"assistant"},"request_id":"req-000001","status":"completed","usage":{"input_units":8,"output_units":5}}` + "\n"
+	want := `{"request_id":"req-000001","status":"completed","message":{"role":"assistant","content":"Processed message"},"usage":{"input_units":8,"output_units":5}}` + "\n"
 	if code != 200 || body != want {
 		t.Fatalf("example: %d %s", code, body)
 	}
 	cases := map[string]int{
-		`"mode":"minimal","duration_ms":5,`:   200,
-		`"mode":"cpu","duration_ms":5,`:       400,
-		`"mode":"minimal","duration_ms":5.0,`: 200,
-		`"mode":"minimal","duration_ms":5.5,`: 400,
-		`"mode":"minimal","duration_ms":"5",`: 400,
-		`"mode":"minimal","extra":1,`:         400,
-		`"mode":"alloc","cyclic":true,`:       200,
-		`"mode":"alloc","cyclic":false,`:      200,
-		`"mode":"alloc","cyclic":1,`:          400,
+		`"mode":"minimal","duration_ms":5,`:    200,
+		`"mode":"cpu","duration_ms":5,`:        400,
+		`"mode":"minimal","duration_ms":5.0,`:  200,
+		`"mode":"minimal","duration_ms":5.5,`:  400,
+		`"mode":"minimal","duration_ms":"5",`:  400,
+		`"mode":"minimal","extra":1,`:          400,
+		`"mode":"alloc","cyclic":true,`:        200,
+		`"mode":"alloc","cyclic":false,`:       200,
+		`"mode":"alloc","cyclic":1,`:           400,
+		`"mode":"alloc","cyclic":null,`:        400,
+		`"mode":"minimal","duration_ms":null,`: 400,
 	}
 	for repl, wantCode := range cases {
 		b := strings.Replace(example, `"mode":"minimal","duration_ms":5,`, repl, 1)

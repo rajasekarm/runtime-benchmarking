@@ -1,69 +1,23 @@
 import asyncio
+import json
 import math
 import os
+import re
 import time
-from typing import Annotated, Literal
 
-from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.metrics import REQUEST_DURATION
 
 # Measured on the dev Mac (Apple M4 Pro) with `make calibrate-python`.
 CPU_ITERS_PER_MS = float(os.environ.get("CPU_ITERS_PER_MS", "5.37"))
 
-ID = Annotated[str, Field(pattern=r"^[A-Za-z0-9._-]{1,128}$")]
+ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 REPLY = "Processed message"
-
-
-def _integral_float(v):
-    # Accept 5.0 as 5; strict int then rejects strings, bools and 5.5.
-    if isinstance(v, float) and v.is_integer():
-        return int(v)
-    return v
-
-
-def _int(lo: int, hi: int):
-    return Annotated[int, BeforeValidator(_integral_float), Field(ge=lo, le=hi)]
-
-
-def _max_utf8(v: str) -> str:
-    if len(v.encode()) > 65536:
-        raise ValueError("content exceeds 65536 UTF-8 bytes")
-    return v
-
-
-class Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-
-class Message(Strict):
-    role: Literal["user", "assistant"]
-    content: Annotated[str, AfterValidator(_max_utf8)]
-
-
-class Metadata(Strict):
-    tenant: Annotated[str, Field(max_length=128)] | None = None
-    trace: bool | None = None
-
-
-class Workload(Strict):
-    mode: Literal["minimal", "cpu", "io", "alloc"]
-    duration_ms: _int(0, 1000) = 0
-    payload_kb: _int(0, 1024) = 0
-    cyclic: bool = False
-
-
-class MessagesRequest(Strict):
-    request_id: ID
-    conversation_id: ID | None = None
-    messages: Annotated[list[Message], Field(min_length=1, max_length=64)]
-    metadata: Metadata | None = None
-    workload: Workload
-
+OUTPUT_UNITS = math.ceil(len(REPLY.encode()) / 4)
+TOP_KEYS = {"request_id", "conversation_id", "messages", "metadata", "workload"}
+WORKLOAD_KEYS = {"mode", "duration_ms", "payload_kb", "cyclic"}
+MODES = {"minimal", "alloc", "cpu", "io"}
 
 BUF = bytes(i % 256 for i in range(4096))
 
@@ -97,58 +51,123 @@ def alloc_work(payload_kb: int, cyclic: bool) -> None:
         last.next = head
 
 
-app = FastAPI()
+def _int(v, lo, hi):
+    # bool is an int subclass: reject it; accept integral floats such as 5.0.
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    if type(v) is not int or not lo <= v <= hi:
+        return None
+    return v
 
 
-@app.middleware("http")
-async def record_latency(request: Request, call_next):
-    start = time.perf_counter()
-    response = await call_next(request)
-    route = request.scope.get("route")
-    REQUEST_DURATION.labels(request.method, route.path if route else "unmatched", str(response.status_code)).observe(
-        time.perf_counter() - start
-    )
-    return response
+def validate(body):
+    """Shared rule list (plan M1/T2 notes), in order. Returns (workload, None) or (None, "<field>: <reason>")."""
+    if not isinstance(body, dict):
+        return None, "body: must be a JSON object"
+    for k in body:
+        if k not in TOP_KEYS:
+            return None, f"{k}: unknown field"
+    if "request_id" not in body:
+        return None, "request_id: required"
+    for k in ("request_id", "conversation_id"):
+        v = body.get(k)
+        if (k == "request_id" or v is not None) and not (isinstance(v, str) and ID.fullmatch(v)):
+            return None, f"{k}: must match ^[A-Za-z0-9._-]{{1,128}}$"
+    msgs = body.get("messages")
+    if not isinstance(msgs, list) or not 1 <= len(msgs) <= 64:
+        return None, "messages: must be an array of 1-64 items"
+    for i, m in enumerate(msgs):
+        if not isinstance(m, dict) or m.keys() - {"role", "content"}:
+            return None, f"messages.{i}: must be an object with only role and content"
+        if m.get("role") not in ("user", "assistant"):
+            return None, f"messages.{i}.role: must be user or assistant"
+        c = m.get("content")
+        if not isinstance(c, str) or len(c.encode()) > 65536:
+            return None, f"messages.{i}.content: must be a string of at most 65536 UTF-8 bytes"
+    md = body.get("metadata")
+    if md is not None:
+        if not isinstance(md, dict) or md.keys() - {"tenant", "trace"}:
+            return None, "metadata: must be an object with only tenant and trace"
+        t = md.get("tenant")
+        if t is not None and not (isinstance(t, str) and len(t) <= 128):
+            return None, "metadata.tenant: must be a string of at most 128 characters"
+        if md.get("trace") is not None and not isinstance(md["trace"], bool):
+            return None, "metadata.trace: must be a bool"
+    w = body.get("workload")
+    if not isinstance(w, dict):
+        return None, "workload: required object"
+    for k in w:
+        if k not in WORKLOAD_KEYS:
+            return None, f"workload.{k}: unknown field"
+    if w.get("mode") not in MODES:
+        return None, "workload.mode: must be one of minimal, alloc, cpu, io"
+    duration_ms = _int(w.get("duration_ms", 0), 0, 1000)
+    if duration_ms is None:
+        return None, "workload.duration_ms: must be an integer 0-1000"
+    payload_kb = _int(w.get("payload_kb", 0), 0, 1024)
+    if payload_kb is None:
+        return None, "workload.payload_kb: must be an integer 0-1024"
+    cyclic = w.get("cyclic", False)
+    if not isinstance(cyclic, bool):
+        return None, "workload.cyclic: must be a bool"
+    return (w["mode"], duration_ms, payload_kb, cyclic), None
 
 
-@app.exception_handler(RequestValidationError)
-async def invalid_request(_, exc: RequestValidationError):
-    e = exc.errors()[0]
-    loc = ".".join(str(p) for p in e["loc"])
-    return JSONResponse(
-        status_code=400,
-        content={"type": "error", "error": {"type": "invalid_request_error", "message": f"{loc}: {e['msg']}"}},
-    )
-
-
-@app.get("/health")
-async def health():
-    return {"status": "ok"}
-
-
-@app.get("/metrics")
-async def metrics():
-    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
-
-
-@app.post("/v1/messages")
-async def messages(req: MessagesRequest):
-    w = req.workload
-    if w.mode == "cpu" and w.duration_ms:
-        cpu_work(round(w.duration_ms * CPU_ITERS_PER_MS))
-    elif w.mode == "io" and w.duration_ms:
-        await asyncio.sleep(w.duration_ms / 1000)
-    elif w.mode == "alloc":
-        alloc_work(w.payload_kb, w.cyclic)
-    return {
-        "request_id": req.request_id,
+async def messages(raw: bytes):
+    try:
+        body = json.loads(raw)
+        work, err = validate(body)
+    except ValueError:  # includes UnicodeDecodeError
+        work, err = None, "body: invalid JSON"
+    if err:
+        return 400, {"type": "error", "error": {"type": "invalid_request_error", "message": err}}
+    mode, duration_ms, payload_kb, cyclic = work
+    if mode == "cpu" and duration_ms:
+        cpu_work(round(duration_ms * CPU_ITERS_PER_MS))
+    elif mode == "io" and duration_ms:
+        await asyncio.sleep(duration_ms / 1000)
+    elif mode == "alloc":
+        alloc_work(payload_kb, cyclic)
+    return 200, {
+        "request_id": body["request_id"],
         "status": "completed",
         "message": {"role": "assistant", "content": REPLY},
         "usage": {
-            "input_units": sum(1 + math.ceil(len(m.content.encode()) / 4) for m in req.messages),
-            "output_units": math.ceil(len(REPLY.encode()) / 4),
+            "input_units": sum(1 + math.ceil(len(m["content"].encode()) / 4) for m in body["messages"]),
+            "output_units": OUTPUT_UNITS,
         },
     }
+
+
+async def app(scope, receive, send):
+    if scope["type"] == "lifespan":
+        while True:
+            msg = await receive()
+            await send({"type": msg["type"] + ".complete"})  # lifespan.startup/shutdown.complete
+            if msg["type"] == "lifespan.shutdown":
+                return
+    start = time.perf_counter()
+    method, path = scope["method"], scope["path"]
+    ctype = b"application/json"
+    if method == "POST" and path == "/v1/messages":
+        route = path
+        raw = b""
+        more = True
+        while more:
+            msg = await receive()
+            raw += msg.get("body", b"")
+            more = msg.get("more_body", False)
+        status, out = await messages(raw)
+        payload = json.dumps(out).encode()
+    elif method == "GET" and path == "/health":
+        route, status, payload = path, 200, b'{"status":"ok"}'
+    elif method == "GET" and path == "/metrics":
+        route, status, payload, ctype = path, 200, generate_latest(), CONTENT_TYPE_LATEST.encode()
+    else:
+        route, status, payload = "unmatched", 404, b'{"detail":"Not Found"}'
+    await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", ctype)]})
+    await send({"type": "http.response.body", "body": payload})
+    REQUEST_DURATION.labels(method, route, str(status)).observe(time.perf_counter() - start)
 
 
 if __name__ == "__main__":
