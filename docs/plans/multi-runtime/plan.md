@@ -40,8 +40,8 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 | Task | Do | Req | Files | Depends | Verify | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | T1 | Black-box contract test that runs the R1 cases against any `BASE_URL` | R1 | `tests/contract/test_messages.py` (new), `Makefile` | None | `BASE_URL=http://localhost:8001 make test-contract` → all pass against Python; pointing it at a closed port → fails with connection errors, not passes | Done |
-| T2 | Node service (Fastify) with `minimal` and `alloc`, `/health`, and the R2 metrics | R1, R2 | `services/node/` (new) | T1 | `cd services/node && npm test` → passes; with it running on 8002, `BASE_URL=http://localhost:8002 make test-contract` → all pass; `curl -s localhost:8002/metrics` contains the three R2 names and `le="0.0005"` | Ready |
-| T3 | "Runtimes" board with the five R4 panels, queried by `job` | R4 | `observability/grafana/dashboards/runtimes.json` (new) | None | `curl -s 'localhost:3002/api/search?type=dash-db'` (no credentials) lists `runtimes`; every expression, `$__rate_interval`→`1m`, returns a non-empty result with only Python running; request expressions all match `route="/v1/messages"` | Ready |
+| T2 | Node service (Fastify) with `minimal` and `alloc`, `/health`, and the R2 metrics | R1, R2 | `services/node/` (new) | T1 | `cd services/node && npm test` → passes; with it running on 8002, `BASE_URL=http://localhost:8002 make test-contract` → all pass; `curl -s localhost:8002/metrics` contains the three R2 names and `le="0.0005"` | In progress |
+| T3 | "Runtimes" board with the five R4 panels, queried by `job` | R4 | `observability/grafana/dashboards/runtimes.json` (new) | None | `curl -s 'localhost:3002/api/search?type=dash-db'` (no credentials) lists `runtimes`; every expression, `$__rate_interval`→`1m`, returns a non-empty result with only Python running; request expressions all match `route="/v1/messages"` | Done |
 | T4 | Compose service `node` (1 CPU, 1 GiB, 8002) and Prometheus job `node` | R3, R6 | `docker-compose.yml`, `observability/prometheus/prometheus.yml` | T2, T3 | `docker compose up -d` → `docker inspect` on node shows NanoCpus 1000000000 and Memory 1073741824; Prometheus targets `node up 1s`; `make load-1k DURATION=30s BASE_URL=http://localhost:8002` → 0 failed, board throughput for node ≈ 1,000/s (±5%); `docker compose stop node` → target `down`, board shows no node line, no panel error | Draft |
 
 ### M1/T1 notes
@@ -113,3 +113,5 @@ None.
 
 - 2026-11-30 Q1 resolved as D8 (k6 in compose for load-all); run started in auto mode on branch plan/multi-runtime/m1
 - 2026-11-30 M1/T1 Done — `BASE_URL=http://localhost:8001 make test-contract` → 19 passed; `BASE_URL=http://localhost:8999 make test-contract` → 19 failed (ConnectError) (committed)
+- 2026-11-30 M1 branch plan/multi-runtime/m1 → main, PR https://github.com/rajasekarm/runtime-benchmarking/pull/7
+- 2026-11-30 M1/T3 Done — `/api/search?type=dash-db` (no credentials) → memory-gc, python-runtime, runtimes; all 6 expressions (`$__rate_interval`→`1m`) non-empty with only python up, each containing `route="/v1/messages"` (CPU/RSS via `and on(job)` a /v1/messages series, so non-service jobs stay off and new languages need no edit); multi-line display untestable until a second service is scraped (committed)
