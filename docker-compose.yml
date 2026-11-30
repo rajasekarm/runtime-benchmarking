@@ -18,6 +18,16 @@ services:
     cpus: 1
     mem_limit: 1g
 
+  go:
+    build: services/go
+    image: runtime-lab-go
+    ports: ["127.0.0.1:8003:8003"]
+    cpus: 1
+    mem_limit: 1g
+    environment:
+      # Go 1.25+ never derives GOMAXPROCS below 2 from a cgroup limit (runtime/cgroup_linux.go); the lab runs one scheduler thread per 1-CPU service.
+      GOMAXPROCS: "1"
+
   prometheus:
     image: prom/prometheus:v3.7.3
     ports: ["127.0.0.1:9090:9090"]
