@@ -50,10 +50,30 @@ One service at a time, 60 s, k6 `docker run` with 9 CPUs, CPU from Prometheus ov
 | --- | --- | --- | --- |
 | Python | ≈27,000/s | 30k offered → 27,169/s, 1.46% failed, 0.93 cores | 0.029 at 25k |
 | Node | ≈40,000/s | 40k offered → 39,775/s, 0 failed, 0.92 cores | 0.024 at 30k |
-| Go | not saturated at 50k (est. ~62,000/s) | 50k offered → 49,689/s, 0 failed, 0.80 cores | 0.016 at 50k |
-| Rust | not saturated at 50k (est. ~125,000/s) | 50k offered → 49,906/s, 0 failed, 0.40 cores | 0.008 at 50k |
+| Go | ≈55,000/s | 100k offered → 54,696/s, 0 failed, 0.97 cores (50k → 49,689/s at 0.80 cores) | 0.016 at 50k, 0.018 at 100k offered |
+| Rust | ≥66,000/s, not saturated (est. ~100,000/s) | 100k offered → 66,211/s, 0 failed, 0.67 cores; k6 was the limit | 0.008 at 50k, 0.010 at 100k offered |
 
-k6 used at most 475% of its 900% CPU in these runs, so it was not the limit for Python or Node. Go and Rust were not run above 50k.
+In the 40 s steps k6 used at most 475% of its 900% CPU, so it was not the limit for Python or Node.
+
+### 100,000 req/s offered to each service
+
+Each service alone, 60 s, k6 `docker run` with 9 CPUs and a 6,000-VU cap. CPU from Prometheus over the middle 40 s.
+
+| Service | Completed | Failed | Dropped by k6 | k6 median / p95 | Service CPU | CPU ms/req | Limited by |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Python | 27,684/s | 3.50% | 4,300,980 | 44 ms / 197 ms | 0.96 cores | 0.036 | its core |
+| Node | 35,298/s | 1.79% | 3,829,922 | 46 ms / 198 ms | 0.96 cores | 0.027 | its core |
+| Go | 54,696/s | 0% | 2,713,478 | 94 ms / 157 ms | 0.97 cores | 0.018 | its core |
+| Rust | 66,211/s | 0% | 2,025,449 | 35 ms / 104 ms | 0.67 cores | 0.010 | k6 (664% of 900% CPU, all 6,000 VUs busy) |
+
+- **On one core with the same minimal code, the throughput ranking is:**
+  - Rust: ≥ 66k/s
+  - Go: ~55k/s, about 2.0× Python
+  - Node: ~35–40k/s, about 1.3–1.4× Python
+  - Python: ~27k/s
+- **Overload costs differ.** Node completed 35.3k/s at 100k offered, below its clean 39.8k/s at 40k, and failed 1.8%. Python held ~27k/s but failed 3.5%. Go and Rust failed nothing.
+- **Go's ceiling came in below the estimate** (~62k predicted from 50k, ~55k measured). Its CPU per request rose from 0.016 to 0.018 ms at full load, so estimates from below saturation are approximate.
+- **Rust's ceiling is not measured.** At 0.010 ms per request it is about 100k/s, which needs more load than one k6 on this machine can generate.
 
 ### Findings
 
@@ -144,7 +164,7 @@ CPU ms per request, at 1k req/s and at 10k req/s (all four at once):
 
 ## Not measured yet
 
-- **The true one-core ceilings of Go and Rust** (not saturated at 50k; estimates ~62k and ~125k).
+- **Rust's true one-core ceiling.** At 100k offered it reached 66k/s on 0.67 cores before k6 ran out. The estimate is ~100k/s, and measuring it needs a second load generator or more k6 CPU.
 - **The cost per object as a slope.** That means sweeping `MODE=alloc` over `PAYLOAD_KB`.
 - **Node and Go GC behaviour.** The Memory & GC board is Python-only.
 - **Discord's live-heap effect** (a large cache that stays alive).
