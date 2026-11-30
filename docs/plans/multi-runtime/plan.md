@@ -107,7 +107,7 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 
 ## Open questions
 
-None.
+- Proposed R7: CPU ms per request, P95 and average response time show nothing (not NaN or +Inf) for a service that is up but idle; today an idle service's 0/0 and x/0 give `nan` and `+Inf` (found during M1/T4). Blocks nothing.
 
 ## Progress
 
@@ -117,3 +117,4 @@ None.
 - 2026-11-30 M1/T3 Done — `/api/search?type=dash-db` (no credentials) → memory-gc, python-runtime, runtimes; all 6 expressions (`$__rate_interval`→`1m`) non-empty with only python up, each containing `route="/v1/messages"` (CPU/RSS via `and on(job)` a /v1/messages series, so non-service jobs stay off and new languages need no edit); multi-line display untestable until a second service is scraped (committed)
 - 2026-11-30 M1/T2 Done — `cd services/node && npm test` → 4 pass; `PORT=8002 node server.js` + `BASE_URL=http://localhost:8002 make test-contract` → 19 passed; `/metrics` has `le="0.0005"` bucket, `process_cpu_seconds_total`, `process_resident_memory_bytes` (committed)
 - 2026-11-30 M1/T4 Done — `docker inspect` node → NanoCpus 1000000000, Memory 1073741824; targets `node up 1s`, `python up 1s`; `make load-1k DURATION=30s BASE_URL=http://localhost:8002` → 30001 reqs, 0 failed, Prometheus node rate 1000.07/s; `docker compose stop node` → target down, all runtimes.json queries succeed and drop the node series after 60 s (one 1m rate window; current-value panels at once) (committed)
+- 2026-11-30 M1 Demo passed — `make load-1k DURATION=40s` against 8001 then 8002, board queries at 30 s: python 999.3 req/s, 0 failed, 0.46 CPU ms/req, P95 0.9 ms, RSS 84.9 MB; node 999.9 req/s, 0 failed, 0.17 CPU ms/req, P95 0.5 ms, RSS 65.6 MB; both jobs present as separate series in every panel; auto-continued, awaiting user acceptance
