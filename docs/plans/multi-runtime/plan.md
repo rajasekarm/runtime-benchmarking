@@ -60,7 +60,7 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 
 | Task | Do | Req | Files | Depends | Verify | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | Go service (stdlib `net/http`, `client_golang`) with `minimal` and `alloc`, compose service `go` on 8003, Prometheus job `go` | R1, R2, R3 | `services/go/` (new), `docker-compose.yml`, `observability/prometheus/prometheus.yml` | M1/T4 | `cd services/go && go test ./...` → passes; `BASE_URL=http://localhost:8003 make test-contract` → all pass; `curl -s localhost:8003/metrics` shows `go_sched_gomaxprocs_threads 1`; target `go up 1s`; `make load-1k DURATION=30s BASE_URL=http://localhost:8003` → 0 failed, ≈ 1,000/s on the board | Draft |
+| T1 | Go service (stdlib `net/http`, `client_golang`) with `minimal` and `alloc`, compose service `go` on 8003, Prometheus job `go` | R1, R2, R3 | `services/go/` (new), `docker-compose.yml`, `observability/prometheus/prometheus.yml` | M1/T4 | `cd services/go && go test ./...` → passes; `BASE_URL=http://localhost:8003 make test-contract` → all pass; `curl -s localhost:8003/metrics` shows `go_sched_gomaxprocs_threads 1`; target `go up 1s`; `make load-1k DURATION=30s BASE_URL=http://localhost:8003` → 0 failed, ≈ 1,000/s on the board | Done |
 
 ## M3: Rust joins
 
@@ -103,6 +103,7 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 - D5: each service 1 CPU / 1 GiB, one process; parity checked by one black-box contract test run by URL against every service (user delegated, 2026-11-30).
 - D6: CPU and RSS share one panel on two y-axes (the user's "4 box"), plus a fifth panel, CPU ms per request, which the learning experiment reads (user agreed, 2026-11-30).
 - D8: for `load-all-*`, k6 runs as a compose service on the Docker network with a CPU limit of 6, targeting the services by name, because at 40k–200k req/s total the host→VM port forwarder is a likely bottleneck and in compose k6's CPU is capped and visible; resolves Q1 (user delegated, 2026-11-30: "complete all milestone", after "what ever required").
+- D9: the `go` service sets `GOMAXPROCS=1` in compose, because Go 1.25+ never derives GOMAXPROCS below 2 from a cgroup CPU limit (`$(go env GOROOT)/src/runtime/cgroup_linux.go:112-113`, observed `go_sched_gomaxprocs_threads 2` at `cpus: 1`), and R3 asks for one scheduler thread per 1-CPU service like the others (decided by the runner under the user's delegation, 2026-11-30; found during M2/T1).
 - D7: the all-at-once run (R5) is the user's request; one-at-a-time runs stay available (R6) to check whether running together changed the numbers (user, 2026-11-30: "see the difference all at once").
 
 ## Open questions
@@ -118,3 +119,4 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 - 2026-11-30 M1/T2 Done — `cd services/node && npm test` → 4 pass; `PORT=8002 node server.js` + `BASE_URL=http://localhost:8002 make test-contract` → 19 passed; `/metrics` has `le="0.0005"` bucket, `process_cpu_seconds_total`, `process_resident_memory_bytes` (committed)
 - 2026-11-30 M1/T4 Done — `docker inspect` node → NanoCpus 1000000000, Memory 1073741824; targets `node up 1s`, `python up 1s`; `make load-1k DURATION=30s BASE_URL=http://localhost:8002` → 30001 reqs, 0 failed, Prometheus node rate 1000.07/s; `docker compose stop node` → target down, all runtimes.json queries succeed and drop the node series after 60 s (one 1m rate window; current-value panels at once) (committed)
 - 2026-11-30 M1 Demo passed — `make load-1k DURATION=40s` against 8001 then 8002, board queries at 30 s: python 999.3 req/s, 0 failed, 0.46 CPU ms/req, P95 0.9 ms, RSS 84.9 MB; node 999.9 req/s, 0 failed, 0.17 CPU ms/req, P95 0.5 ms, RSS 65.6 MB; both jobs present as separate series in every panel; auto-continued, awaiting user acceptance
+- 2026-11-30 M2/T1 Done — `cd services/go && go vet ./... && go test ./...` → ok; `BASE_URL=http://localhost:8003 make test-contract` → 19 passed; `/metrics` → `go_sched_gomaxprocs_threads 1` (after D9; was 2 without it); `docker inspect` go → 1000000000 1073741824; targets go/node/python `up 1s`; `make load-1k DURATION=30s BASE_URL=http://localhost:8003` → 30001 reqs, 0 failed, Prometheus go rate 988.9/s; `go build -gcflags=-m` → alloc nodes escape to heap (committed)
