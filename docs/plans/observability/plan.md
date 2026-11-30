@@ -98,14 +98,14 @@ M1/T1 → M1/T2 → M2/T1 → M3/T1
 ## Done when
 
 - [x] M1 and M2 demos pass and are accepted.
-- [ ] M3 demo passes and is accepted.
+- [x] M3 demo passes and is accepted.
 - [x] R1 `docker compose up -d` starts app, Prometheus and Grafana; Prometheus scrapes `/metrics` every 1 s.
 - [x] R2 Grafana opens with no login, data source and board provisioned from repo files.
 - [x] R3 the board shows throughput, errors, P50/P95/P99, CPU, RAM and GC for `/v1/messages`.
 - [x] R4 one k6 script drives the app with the listed knobs and the panels move.
 - [x] R5 `make load-1k`, `load-10k`, `load-50k` run, with overload visible and k6 capped.
-- [ ] R6 a Memory & GC board shows live heap dropping at each collection, at 1 s resolution.
-- [ ] R7 `make load-gc` runs the slow cyclic preset; the acyclic variant frees clearly less per collection.
+- [x] R6 a Memory & GC board shows live heap dropping at each collection, at 1 s resolution.
+- [x] R7 `make load-gc` runs the slow cyclic preset; the acyclic variant frees clearly less per collection.
 
 ## Decisions
 
@@ -135,4 +135,4 @@ None. Before the 10k/50k runs, stop other containers in the same Docker VM (the 
 - 2026-11-30 PR #5 rebased onto main (dropped M1/T2 commits already squash-merged in #4) and squash-merged
 - 2026-11-29 M3/T1 paused — `memory-gc.json` and `make load-gc` written (uncommitted), not verified: the Mac slept mid-run and Docker (OrbStack) stopped responding (`docker info` hangs; app, Grafana and Prometheus ports give no answer); needs OrbStack restarted, then Verify
 - 2026-11-30 M3/T1 Done — `/api/search?type=dash-db` (no credentials) → memory-gc, python-runtime; `make load-gc DURATION=60s` → 301 reqs, 0 failed; 1 s `query_range` over the last 40 s → 11 live-heap drops, 11 within ±1 s of a collections-counter increase (check loosened from same-second, D8); all 6 `memory-gc.json` expressions non-empty; `sum(rate(python_gc_objects_collected_total[30s]))` 437/s cyclic vs 193/s after `CYCLIC=false` (2.3×; the acyclic remainder is framework cycles, ~1,866 objects per collection) (committed)
-- 2026-11-30 M3 Demo ready — the cyclic and acyclic `make load-gc` runs above are the Demo; awaiting user acceptance
+- 2026-11-30 M3 Demo passed — the cyclic and acyclic `make load-gc` runs above are the Demo; accepted by user 2026-11-30 ("merge PR 6 and run the plan")
