@@ -12,3 +12,6 @@ scrape_configs:
   - job_name: go
     static_configs:
       - targets: ["go:8003"]
+  - job_name: rust
+    static_configs:
+      - targets: ["rust:8004"]
