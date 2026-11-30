@@ -6,3 +6,6 @@ scrape_configs:
   - job_name: python
     static_configs:
       - targets: ["python:8001"]
+  - job_name: node
+    static_configs:
+      - targets: ["node:8002"]

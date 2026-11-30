@@ -11,6 +11,13 @@ services:
     volumes:
       - ${RUNS_DIR:-./runs}:/runs
 
+  node:
+    build: services/node
+    image: runtime-lab-node
+    ports: ["127.0.0.1:8002:8002"]
+    cpus: 1
+    mem_limit: 1g
+
   prometheus:
     image: prom/prometheus:v3.7.3
     ports: ["127.0.0.1:9090:9090"]
