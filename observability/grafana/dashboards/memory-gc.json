@@ -1,0 +1,124 @@
+{
+  "uid": "memory-gc",
+  "title": "Memory & GC",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": true,
+  "refresh": "5s",
+  "time": { "from": "now-5m", "to": "now" },
+  "timepicker": {},
+  "templating": { "list": [] },
+  "annotations": { "list": [] },
+  "tags": [],
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Live heap (pymalloc blocks, not bytes; y-axis not zero-based) with GC collections (bars, right axis)",
+      "id": 1,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "interval": "1s",
+      "maxDataPoints": 1000,
+      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "collections" },
+            "properties": [
+              { "id": "custom.drawStyle", "value": "bars" },
+              { "id": "custom.fillOpacity", "value": 80 },
+              { "id": "custom.axisPlacement", "value": "right" },
+              { "id": "custom.axisSoftMin", "value": 0 },
+              { "id": "custom.axisLabel", "value": "collections / s" }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "python_allocated_blocks{job=\"python\"}",
+          "legendFormat": "live heap (blocks)"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum(idelta(python_gc_collections_total{job=\"python\"}[3s]))",
+          "legendFormat": "collections"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Objects freed per collection",
+      "id": 2,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "interval": "1s",
+      "maxDataPoints": 1000,
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 12 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum(increase(python_gc_objects_collected_total{job=\"python\"}[5s])) / sum(increase(python_gc_collections_total{job=\"python\"}[5s]))",
+          "legendFormat": "objects / collection"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "RSS (bytes, left) vs live heap (blocks, right)",
+      "id": 3,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "interval": "1s",
+      "maxDataPoints": 1000,
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 12 },
+      "fieldConfig": {
+        "defaults": { "unit": "bytes" },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "live heap (blocks)" },
+            "properties": [
+              { "id": "unit", "value": "short" },
+              { "id": "custom.axisPlacement", "value": "right" }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "process_resident_memory_bytes{job=\"python\"}",
+          "legendFormat": "RSS"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "python_allocated_blocks{job=\"python\"}",
+          "legendFormat": "live heap (blocks)"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "GC pause per collection",
+      "id": 4,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "interval": "1s",
+      "maxDataPoints": 1000,
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 12 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum(rate(python_gc_pause_seconds_sum{job=\"python\"}[5s])) / sum(rate(python_gc_pause_seconds_count{job=\"python\"}[5s]))",
+          "legendFormat": "mean pause"
+        }
+      ]
+    }
+  ]
+}
