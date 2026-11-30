@@ -18,18 +18,54 @@ Boards (no login): `http://localhost:3002/d/runtimes` (all languages: P95, req/s
 
 | | Stack | Image |
 | --- | --- | --- |
-| Python | FastAPI 0.165 + pydantic 2.14, uvicorn 0.55, 1 worker | Python 3.13 |
-| Node | Fastify 5.12.8, one process | Node 22.12.0 |
-| Go | stdlib `net/http`, `client_golang` 1.25, `GOMAXPROCS=1` | Go 1.26.4 |
-| Rust | axum 0.8.9 on tokio 1.54 (1 worker thread) | Rust 1.91.1 |
+| Python | raw ASGI app on uvicorn 0.55 (uvloop 0.23 + httptools 0.9), 1 worker, `--no-access-log`; stdlib `json` | Python 3.13 |
+| Node | `node:http`, `JSON.parse`/`JSON.stringify`, prom-client 15.1.3, one process | Node 22.12.0 |
+| Go | stdlib `net/http` + `encoding/json` with typed response structs, `client_golang` 1.25, `GOMAXPROCS=1` | Go 1.26.4 |
+| Rust | hyper 1.13 + hyper-util 0.1.21 on tokio 1.54 (1 worker thread), `serde_json` with `#[derive(Serialize)]` responses | Rust 1.91.1 |
+
+All four use one hand-written `validate()` with the same rule order and no validation library. The "Framework stacks" numbers below were measured on the earlier stacks (FastAPI 0.165 + pydantic 2.14, Fastify 5.12.8, axum 0.8.9, Go with map-built responses); their code is on `main` before this change (commit `3c61c31`).
 
 - **Machine:** Apple M4 Pro (10 performance + 4 efficiency cores), OrbStack Docker VM with 14 vCPUs and 12.6 GB.
 - **Limits:** `cpus: 1` is a CFS time quota, not a pinned core.
 - **Load:** k6 2.0.0, constant arrival rate, 5 s request timeout.
-- **Workload:** `minimal` mode. That means validate the JSON strictly, compute usage, and return a fixed reply. The numbers therefore compare **whole stacks** (framework + JSON + validation + runtime), not bare languages.
+- **Workload:** `minimal` mode. That means validate the JSON strictly, compute usage, and return a fixed reply. The "Framework stacks" numbers therefore compare **whole stacks** (framework + JSON + validation + runtime); the "Runtime only" numbers compare the same minimal implementation.
 - **Date:** measured on 2026-11-30.
 
-## Findings
+## Runtime only: the same minimal implementation
+
+### CPU per request at a fixed 3,000 req/s
+
+One service at a time, 60 s, k6 `docker run` with 9 CPUs, CPU from Prometheus over the middle 40 s. 0% failed in every run.
+
+| Service | Framework CPU ms/req | Thin CPU ms/req | Change |
+| --- | --- | --- | --- |
+| Python | 0.223 (uvicorn access log on) / 0.186 (access log off) | 0.084 | −62% / −55% |
+| Node | 0.081 | 0.077 | −5% |
+| Go | 0.061 | 0.056 | −8% |
+| Rust | 0.033 | 0.025 | −24% |
+
+### One-core ceilings (thin, 40 s steps)
+
+| Service | Ceiling | Evidence | CPU ms/req near the ceiling |
+| --- | --- | --- | --- |
+| Python | ≈27,000/s | 30k offered → 27,169/s, 1.46% failed, 0.93 cores | 0.029 at 25k |
+| Node | ≈40,000/s | 40k offered → 39,775/s, 0 failed, 0.92 cores | 0.024 at 30k |
+| Go | not saturated at 50k (est. ~62,000/s) | 50k offered → 49,689/s, 0 failed, 0.80 cores | 0.016 at 50k |
+| Rust | not saturated at 50k (est. ~125,000/s) | 50k offered → 49,906/s, 0 failed, 0.40 cores | 0.008 at 50k |
+
+k6 used at most 475% of its 900% CPU in these runs, so it was not the limit for Python or Node. Go and Rust were not run above 50k.
+
+### Findings
+
+- **Most of Python's earlier cost was the framework stack.** At 3k, the framework stack (FastAPI, Starlette, pydantic) cost ≈ 0.10 ms of the 0.186, and the access log ≈ 0.04 ms. Thin Python is 2.7× cheaper than the logged framework version, and its ceiling went from ~4k to ~27k req/s.
+- **Runtime-only gaps are much smaller.** At 3k, Python ≈ 3.4× Rust and close to Node (0.084 vs 0.077). Near the ceiling, Python ≈ 3.6× Rust.
+- **Node, Go and Rust barely changed** (−5%, −8%, −24%), because their frameworks were already thin. Rust gained most, from typed responses and dropping axum.
+- **Caveat: thin Python still runs its hot path largely in C.** httptools parses HTTP, uvloop runs the event loop, and `json` uses its C accelerator. The Python bytecode per request is mostly `validate()` and the ASGI glue. That is what a minimal Python service looks like in practice, not pure interpreter cost.
+- **Past its ceiling, thin Python degrades gently:** 27.2k → 25.5k/s at 40k offered, ~3% failed. The framework version collapsed (finding 3 below).
+
+## Findings: framework stacks
+
+These were measured on the framework versions (see Setup). Finding 1's "Python ~25× Rust" and finding 2's per-object conclusion describe FastAPI + pydantic, not Python itself (see "Runtime only").
 
 ### 1. CPU per request, and the one-core ceiling it predicts
 
@@ -108,7 +144,7 @@ CPU ms per request, at 1k req/s and at 10k req/s (all four at once):
 
 ## Not measured yet
 
-- **The true one-core ceilings of Go and Rust.** Reaching them needs ~60k and ~100k req/s offered to one service.
+- **The true one-core ceilings of Go and Rust** (not saturated at 50k; estimates ~62k and ~125k).
 - **The cost per object as a slope.** That means sweeping `MODE=alloc` over `PAYLOAD_KB`.
 - **Node and Go GC behaviour.** The Memory & GC board is Python-only.
 - **Discord's live-heap effect** (a large cache that stays alive).
