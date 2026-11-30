@@ -74,12 +74,12 @@ M1/T1 → M1/T2 → M2/T1
 
 ## Done when
 
-- [ ] M1 and M2 demos pass and are accepted.
+- [x] M1 and M2 demos pass and are accepted.
 - [x] R1 `docker compose up -d` starts app, Prometheus and Grafana; Prometheus scrapes `/metrics` every 1 s.
 - [x] R2 Grafana opens with no login, data source and board provisioned from repo files.
 - [x] R3 the board shows throughput, errors, P50/P95/P99, CPU, RAM and GC for `/v1/messages`.
-- [ ] R4 one k6 script drives the app with the listed knobs and the panels move.
-- [ ] R5 `make load-1k`, `load-10k`, `load-50k` run, with overload visible and k6 capped.
+- [x] R4 one k6 script drives the app with the listed knobs and the panels move.
+- [x] R5 `make load-1k`, `load-10k`, `load-50k` run, with overload visible and k6 capped.
 
 ## Decisions
 
@@ -102,4 +102,5 @@ None. Before the 10k/50k runs, stop other containers in the same Docker VM (the 
 - 2026-11-29 M1 Demo passed — `docker compose up -d`, 300 cyclic alloc requests via curl, opened `http://localhost:3002/d/python-runtime` with no login: Traffic, CPU, RAM and GC panels all show data; Prometheus target `up`; accepted by user 2026-11-29 ("Start M2")
 - 2026-11-29 PR #3 was squash-merged with only M1/T1 (merge 5ba2945) while still a draft; M1/T2 and the M1 demo moved to branch plan/observability/m1-board → main for a follow-up PR
 - 2026-11-29 M2/T1 Done — `make load-1k DURATION=20s` → 20001 reqs at 1000/s, 0 failed, p99 5.89 ms, Prometheus throughput 982/s; `make load-10k DURATION=15s` → 2963 req/s achieved, 103,904 dropped, VUs max 2000, 9.7% failed (5 s timeouts), throughput 2813/s; `make load-50k DURATION=10s` → 3265 req/s achieved, 467,051 dropped, VUs max 2000, k6 finished; alloc 64 KiB at 1k: objects collected/s 39,881 acyclic vs 287,209 cyclic (7.2×) (committed)
-- 2026-11-29 M2 Demo passed — the checks above are the Demo's three runs (1k steady at ~1000/s; 10k saturates at ~3k/s with dropped iterations and climbing latency; cyclic alloc raises GC objects collected/s 7.2× over acyclic); awaiting user acceptance
+- 2026-11-29 M2 Demo passed — the checks above are the Demo's three runs (1k steady at ~1000/s; 10k saturates at ~3k/s with dropped iterations and climbing latency; cyclic alloc raises GC objects collected/s 7.2× over acyclic); accepted by user 2026-11-30 ("resolve the conflict. and merge")
+- 2026-11-30 PR #5 rebased onto main (dropped M1/T2 commits already squash-merged in #4) and squash-merged
