@@ -31,9 +31,17 @@ Input (user, chat 2026-11-28): "docker compose, k6, grafana and prom. Grafan wit
   - k6 never exceeds about 2,000 virtual users and each request times out after 5 s (D3), so k6 does not run out of memory under overload
   - k6 may itself be the limit at 50k (it shares the Mac's cores); its summary (dropped iterations, achieved iterations/s) is what shows that
 
+- R6: a second board, "Memory & GC", shows live heap climbing and dropping at each GC collection, at 1-second resolution, on the same timeline as collection markers (user, chat 2026-11-29: "I wanted to see memory and how GC cleans it", "can you make a new board only for that?") — Assumed
+  - Panels: live heap (`python_allocated_blocks`, auto-scaled y-axis) with a marker per collection; objects freed per collection; RSS against live heap; GC pause per collection
+  - Defaults: last 5 minutes, refresh 5 s, queries at 1 s steps; the existing "Python runtime" board is unchanged
+  - Observed 2026-11-29 at 5 req/s, 16 KiB, cyclic: heap climbs ~850 blocks/s and drops ~2,000–2,500 blocks every ~3–4 s, at the same seconds the collections counter ticks
+- R7: `make load-gc` runs a slow cyclic alloc load (5 req/s, `MODE=alloc`, `PAYLOAD_KB=16`, `CYCLIC=true`) so collections are seconds apart and each one is visible on the R6 board — Assumed
+  - `make load-gc CYCLIC=false` → objects freed per collection and collected per second clearly lower than the cyclic run (only framework cycles remain)
+  - at 1k req/s collections run ~27/s, faster than a 1 s scrape can separate, which is why the preset is slow
+
 ## Graph
 
-M1/T1 → M1/T2 → M2/T1
+M1/T1 → M1/T2 → M2/T1 → M3/T1
 
 ## M1: The stack runs and the board shows live app data
 
@@ -72,14 +80,32 @@ M1/T1 → M1/T2 → M2/T1
 - **Constraints:** k6 runs on the host against `localhost:8001` (D5); the Make targets pass `MODE`, `PAYLOAD_KB`, `CYCLIC` and `DURATION` through (D1).
 - **Edge cases:** at overload k6 may print threshold or dropped-iteration warnings; the Make target must still exit after the run, and its exit code must not hide that the run happened.
 
+## M3: A Memory & GC board shows the collector clearing the heap
+
+**Demo:** with the stack up, `make load-gc` while `http://localhost:3002/d/memory-gc` is open: the live-heap line climbs and drops at each collection marker every few seconds while RSS stays flat; `make load-gc CYCLIC=false` shows much smaller objects freed per collection.
+
+| Task | Do | Req | Files | Depends | Verify | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| T1 | Provision the "Memory & GC" dashboard (live heap with GC markers, objects freed per collection, RSS vs live heap, GC pause per collection) and add `make load-gc` | R6, R7 | `observability/grafana/dashboards/memory-gc.json` (new), `Makefile` | M2/T1 | `curl -s 'localhost:3002/api/search?type=dash-db'` (no credentials) lists both boards; during `make load-gc DURATION=60s`, a 1 s `query_range` over 40 s of `python_allocated_blocks` and `sum(python_gc_collections_total)` shows ≥ 5 drops in live heap, each within ±1 s of a second where the collections counter increases (the counter lags the heap gauge by up to one scrape); every expression in `memory-gc.json` (template variables replaced) returns a non-empty result; `sum(rate(python_gc_objects_collected_total[30s]))` right after the cyclic run is clearly higher than right after `make load-gc DURATION=60s CYCLIC=false` | Done |
+
+### M3/T1 notes
+
+- **Reuse:** the dashboard provider already loads every file in `observability/grafana/dashboards/` (M1/T2); no provisioning change. `make load-gc` reuses `load/k6/messages.js` and the M2 Make variables.
+- **Approach:** panel query interval / step of 1 s and `maxDataPoints` high enough that 5 minutes keeps 1 s points; collection markers from `python_gc_collections_total` increases (Grafana annotations or a bar series on the same time axis).
+- **Contract:** dashboard uid `memory-gc`; objects freed per collection = increase of `python_gc_objects_collected_total` / increase of `python_gc_collections_total` over a short window; pause per collection = `rate(python_gc_pause_seconds_sum)` / `rate(python_gc_pause_seconds_count)`.
+- **Edge cases:** live heap is in blocks, not bytes; the y-axis is not zero-based, so the ~1% sawtooth is visible, and the panel says so.
+
 ## Done when
 
 - [x] M1 and M2 demos pass and are accepted.
+- [ ] M3 demo passes and is accepted.
 - [x] R1 `docker compose up -d` starts app, Prometheus and Grafana; Prometheus scrapes `/metrics` every 1 s.
 - [x] R2 Grafana opens with no login, data source and board provisioned from repo files.
 - [x] R3 the board shows throughput, errors, P50/P95/P99, CPU, RAM and GC for `/v1/messages`.
 - [x] R4 one k6 script drives the app with the listed knobs and the panels move.
 - [x] R5 `make load-1k`, `load-10k`, `load-50k` run, with overload visible and k6 capped.
+- [ ] R6 a Memory & GC board shows live heap dropping at each collection, at 1 s resolution.
+- [ ] R7 `make load-gc` runs the slow cyclic preset; the acyclic variant frees clearly less per collection.
 
 ## Decisions
 
@@ -89,6 +115,9 @@ M1/T1 → M1/T2 → M2/T1
 - D4: the board has Traffic (throughput, errors, P50/P95/P99), CPU, RAM and GC rows (user, 2026-11-28: "throughput, latency, cpu, error, p50, 95, 99. RAM, GC view"; resolves Q2).
 - D6: Grafana is published on host port 3002, because the `productlens` stacks already hold `localhost:3000` (`productlens-web-1`) and `localhost:3001` (`productlens-tracing-web-1`), and both stacks should run side by side (user asked to change the port, 2026-11-29; 3001 was first chosen without checking it).
 - D5: k6 runs on the host Mac, not in compose, so at 10k/50k it does not take CPU from the Docker VM that holds the app (suggested 2026-11-28 when the user asked for a suggestion; not objected to; resolves Q1).
+
+- D8: heap drops are matched to collections within ±1 s, not the same second, because the collections counter and the heap gauge are read at slightly different moments in a scrape and the counter can land one 1 s step later (user delegated the choice, 2026-11-30: "what ever required").
+- D7: the Memory & GC view is a separate dashboard with its own slow preset, because at load-test rates collections are faster than the 1 s scrape (user, 2026-11-29).
 
 ## Open questions
 
@@ -104,3 +133,6 @@ None. Before the 10k/50k runs, stop other containers in the same Docker VM (the 
 - 2026-11-29 M2/T1 Done — `make load-1k DURATION=20s` → 20001 reqs at 1000/s, 0 failed, p99 5.89 ms, Prometheus throughput 982/s; `make load-10k DURATION=15s` → 2963 req/s achieved, 103,904 dropped, VUs max 2000, 9.7% failed (5 s timeouts), throughput 2813/s; `make load-50k DURATION=10s` → 3265 req/s achieved, 467,051 dropped, VUs max 2000, k6 finished; alloc 64 KiB at 1k: objects collected/s 39,881 acyclic vs 287,209 cyclic (7.2×) (committed)
 - 2026-11-29 M2 Demo passed — the checks above are the Demo's three runs (1k steady at ~1000/s; 10k saturates at ~3k/s with dropped iterations and climbing latency; cyclic alloc raises GC objects collected/s 7.2× over acyclic); accepted by user 2026-11-30 ("resolve the conflict. and merge")
 - 2026-11-30 PR #5 rebased onto main (dropped M1/T2 commits already squash-merged in #4) and squash-merged
+- 2026-11-29 M3/T1 paused — `memory-gc.json` and `make load-gc` written (uncommitted), not verified: the Mac slept mid-run and Docker (OrbStack) stopped responding (`docker info` hangs; app, Grafana and Prometheus ports give no answer); needs OrbStack restarted, then Verify
+- 2026-11-30 M3/T1 Done — `/api/search?type=dash-db` (no credentials) → memory-gc, python-runtime; `make load-gc DURATION=60s` → 301 reqs, 0 failed; 1 s `query_range` over the last 40 s → 11 live-heap drops, 11 within ±1 s of a collections-counter increase (check loosened from same-second, D8); all 6 `memory-gc.json` expressions non-empty; `sum(rate(python_gc_objects_collected_total[30s]))` 437/s cyclic vs 193/s after `CYCLIC=false` (2.3×; the acyclic remainder is framework cycles, ~1,866 objects per collection) (committed)
+- 2026-11-30 M3 Demo ready — the cyclic and acyclic `make load-gc` runs above are the Demo; awaiting user acceptance
