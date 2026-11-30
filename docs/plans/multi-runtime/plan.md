@@ -68,7 +68,7 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 
 | Task | Do | Req | Files | Depends | Verify | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | Rust service (axum on tokio, `prometheus` crate) with `minimal` and `alloc` (weak back-link when cyclic), compose service `rust` on 8004 built in Docker, Prometheus job `rust` | R1, R2, R3 | `services/rust/` (new), `docker-compose.yml`, `observability/prometheus/prometheus.yml` | M2/T1 | `docker compose build rust` succeeds with no host toolchain; `BASE_URL=http://localhost:8004 make test-contract` → all pass; tokio worker threads = 1 (log line at start); target `rust up 1s`; `make load-1k DURATION=30s BASE_URL=http://localhost:8004` → 0 failed, ≈ 1,000/s on the board | Draft |
+| T1 | Rust service (axum on tokio, `prometheus` crate) with `minimal` and `alloc` (weak back-link when cyclic), compose service `rust` on 8004 built in Docker, Prometheus job `rust` | R1, R2, R3 | `services/rust/` (new), `docker-compose.yml`, `observability/prometheus/prometheus.yml` | M2/T1 | `docker compose build rust` succeeds with no host toolchain; `BASE_URL=http://localhost:8004 make test-contract` → all pass; tokio worker threads = 1 (log line at start); target `rust up 1s`; `make load-1k DURATION=30s BASE_URL=http://localhost:8004` → 0 failed, ≈ 1,000/s on the board | Done |
 
 ## M4: All four at once at 10k and 50k
 
@@ -85,13 +85,13 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 
 ## Done when
 
-- [ ] M1–M4 demos pass and are accepted.
-- [ ] R1 Node, Go and Rust pass the contract test that Python passes.
-- [ ] R2 every service exports the three shared metric names.
-- [ ] R3 compose runs four services at 1 CPU / 1 GiB each, all scraped every 1 s.
-- [ ] R4 the Runtimes board shows one line per language in all five panels.
+- [ ] M1–M4 demos pass and are accepted. (M1–M3 accepted 2026-11-30)
+- [x] R1 Node, Go and Rust pass the contract test that Python passes.
+- [x] R2 every service exports the three shared metric names.
+- [x] R3 compose runs four services at 1 CPU / 1 GiB each, all scraped every 1 s.
+- [x] R4 the Runtimes board shows one line per language in all five panels.
 - [ ] R5 `make load-all-10k` and `load-all-50k` drive all four at once, with per-service k6 results and the k6 limit stated.
-- [ ] R6 the single-target presets work for every service via `BASE_URL`.
+- [x] R6 the single-target presets work for every service via `BASE_URL`.
 - [ ] (user) predictions and observations for each language written in `docs/notes/runtimes.md`.
 
 ## Decisions
@@ -118,7 +118,10 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 - 2026-11-30 M1/T3 Done — `/api/search?type=dash-db` (no credentials) → memory-gc, python-runtime, runtimes; all 6 expressions (`$__rate_interval`→`1m`) non-empty with only python up, each containing `route="/v1/messages"` (CPU/RSS via `and on(job)` a /v1/messages series, so non-service jobs stay off and new languages need no edit); multi-line display untestable until a second service is scraped (committed)
 - 2026-11-30 M1/T2 Done — `cd services/node && npm test` → 4 pass; `PORT=8002 node server.js` + `BASE_URL=http://localhost:8002 make test-contract` → 19 passed; `/metrics` has `le="0.0005"` bucket, `process_cpu_seconds_total`, `process_resident_memory_bytes` (committed)
 - 2026-11-30 M1/T4 Done — `docker inspect` node → NanoCpus 1000000000, Memory 1073741824; targets `node up 1s`, `python up 1s`; `make load-1k DURATION=30s BASE_URL=http://localhost:8002` → 30001 reqs, 0 failed, Prometheus node rate 1000.07/s; `docker compose stop node` → target down, all runtimes.json queries succeed and drop the node series after 60 s (one 1m rate window; current-value panels at once) (committed)
-- 2026-11-30 M1 Demo passed — `make load-1k DURATION=40s` against 8001 then 8002, board queries at 30 s: python 999.3 req/s, 0 failed, 0.46 CPU ms/req, P95 0.9 ms, RSS 84.9 MB; node 999.9 req/s, 0 failed, 0.17 CPU ms/req, P95 0.5 ms, RSS 65.6 MB; both jobs present as separate series in every panel; auto-continued, awaiting user acceptance
+- 2026-11-30 M1 Demo passed — `make load-1k DURATION=40s` against 8001 then 8002, board queries at 30 s: python 999.3 req/s, 0 failed, 0.46 CPU ms/req, P95 0.9 ms, RSS 84.9 MB; node 999.9 req/s, 0 failed, 0.17 CPU ms/req, P95 0.5 ms, RSS 65.6 MB; both jobs present as separate series in every panel; auto-continued; accepted by user 2026-11-30 ("merge PR 7, 8 and 9")
 - 2026-11-30 M2/T1 Done — `cd services/go && go vet ./... && go test ./...` → ok; `BASE_URL=http://localhost:8003 make test-contract` → 19 passed; `/metrics` → `go_sched_gomaxprocs_threads 1` (after D9; was 2 without it); `docker inspect` go → 1000000000 1073741824; targets go/node/python `up 1s`; `make load-1k DURATION=30s BASE_URL=http://localhost:8003` → 30001 reqs, 0 failed, Prometheus go rate 988.9/s; `go build -gcflags=-m` → alloc nodes escape to heap (committed)
 - 2026-11-30 M2 branch plan/multi-runtime/m2 → plan/multi-runtime/m1, PR https://github.com/rajasekarm/runtime-benchmarking/pull/8
-- 2026-11-30 M2 Demo passed — `make load-1k DURATION=40s BASE_URL=http://localhost:8003` → 40000 reqs, 0 failed; board queries at 30 s: go 1000.0 req/s, 0.10 CPU ms/req, P95 0.5 ms, RSS 12.0 MB, as a third series beside python and node; auto-continued, awaiting user acceptance
+- 2026-11-30 M2 Demo passed — `make load-1k DURATION=40s BASE_URL=http://localhost:8003` → 40000 reqs, 0 failed; board queries at 30 s: go 1000.0 req/s, 0.10 CPU ms/req, P95 0.5 ms, RSS 12.0 MB, as a third series beside python and node; auto-continued; accepted by user 2026-11-30 ("merge PR 7, 8 and 9")
+- 2026-11-30 M3/T1 Done — `docker compose build rust` → Built (no host cargo/rustc); `docker compose logs rust` → `tokio worker threads=1` (no override needed); `BASE_URL=http://localhost:8004 make test-contract` → 19 passed; `docker inspect` rust → 1000000000 1073741824; targets go/node/python/rust `up 1s`; `make load-1k DURATION=30s BASE_URL=http://localhost:8004` → 30001 reqs, 0 failed, Prometheus rust rate 987.8/s (committed)
+- 2026-11-30 M3 branch plan/multi-runtime/m3 → plan/multi-runtime/m2, PR https://github.com/rajasekarm/runtime-benchmarking/pull/9
+- 2026-11-30 M3 Demo passed — `make load-1k DURATION=40s BASE_URL=http://localhost:8004` → 40001 reqs, 0 failed; board queries at 30 s: rust 990.4 req/s, 0.07 CPU ms/req, P95 0.5 ms, RSS 4.1 MB, as a fourth series beside python, node, go; auto-continued; accepted by user 2026-11-30 ("merge PR 7, 8 and 9")
