@@ -76,7 +76,7 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 
 | Task | Do | Req | Files | Depends | Verify | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | k6 script with one scenario per service (own rate, VU cap, tags) and `make load-all-10k`, `load-all-50k` | R5 | `load/k6/all.js` (new), `Makefile`, `docker-compose.yml` | M3/T1 | `make load-all-10k DURATION=30s` → k6 finishes; summary has achieved req/s, dropped iterations and failure rate per service; each service's board throughput is within 5% of its k6 achieved rate; Python's achieved rate is not lower than in a Python-only `make load-10k` run of the same length by more than 10%; k6 process CPU recorded; `make load-all-50k DURATION=20s` → k6 finishes, VUs per service ≤ cap | Draft |
+| T1 | k6 script with one scenario per service (own rate, VU cap, tags) and `make load-all-10k`, `load-all-50k` | R5 | `load/k6/all.js` (new), `Makefile`, `docker-compose.yml` | M3/T1 | `make load-all-10k DURATION=30s` → k6 finishes; summary has achieved req/s, dropped iterations and failure rate per service; each service's board throughput is within 5% of its k6 achieved rate; Python's achieved rate is not lower than in a Python-only `make load-10k` run of the same length by more than 10%; k6 process CPU recorded; `make load-all-50k DURATION=20s` → k6 finishes, VUs per service ≤ cap | Done |
 
 ### M4/T1 notes
 
@@ -85,12 +85,12 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 
 ## Done when
 
-- [ ] M1–M4 demos pass and are accepted. (M1–M3 accepted 2026-11-30)
+- [x] M1–M4 demos pass and are accepted (2026-11-30).
 - [x] R1 Node, Go and Rust pass the contract test that Python passes.
 - [x] R2 every service exports the three shared metric names.
 - [x] R3 compose runs four services at 1 CPU / 1 GiB each, all scraped every 1 s.
 - [x] R4 the Runtimes board shows one line per language in all five panels.
-- [ ] R5 `make load-all-10k` and `load-all-50k` drive all four at once, with per-service k6 results and the k6 limit stated.
+- [x] R5 `make load-all-10k` and `load-all-50k` drive all four at once, with per-service k6 results and the k6 limit stated.
 - [x] R6 the single-target presets work for every service via `BASE_URL`.
 - [ ] (user) predictions and observations for each language written in `docs/notes/runtimes.md`.
 
@@ -108,6 +108,7 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 
 ## Open questions
 
+- Proposed R8: the load path can offer at least 50,000 req/s per service to all four at once without being the limit (today k6 on 6 CPUs tops out near 14–15k/s per service while Node, Go and Rust use < 50% of their core), e.g. more k6 CPU, a k6 instance per service, or a second machine (found during M4/T1). Blocks nothing in this plan; needed before 50k numbers describe the services.
 - Proposed R7: CPU ms per request, P95 and average response time show nothing (not NaN or +Inf) for a service that is up but idle; today an idle service's 0/0 and x/0 give `nan` and `+Inf` (found during M1/T4). Blocks nothing.
 
 ## Progress
@@ -125,3 +126,6 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 - 2026-11-30 M3/T1 Done — `docker compose build rust` → Built (no host cargo/rustc); `docker compose logs rust` → `tokio worker threads=1` (no override needed); `BASE_URL=http://localhost:8004 make test-contract` → 19 passed; `docker inspect` rust → 1000000000 1073741824; targets go/node/python/rust `up 1s`; `make load-1k DURATION=30s BASE_URL=http://localhost:8004` → 30001 reqs, 0 failed, Prometheus rust rate 987.8/s (committed)
 - 2026-11-30 M3 branch plan/multi-runtime/m3 → plan/multi-runtime/m2, PR https://github.com/rajasekarm/runtime-benchmarking/pull/9
 - 2026-11-30 M3 Demo passed — `make load-1k DURATION=40s BASE_URL=http://localhost:8004` → 40001 reqs, 0 failed; board queries at 30 s: rust 990.4 req/s, 0.07 CPU ms/req, P95 0.5 ms, RSS 4.1 MB, as a fourth series beside python, node, go; auto-continued; accepted by user 2026-11-30 ("merge PR 7, 8 and 9")
+- 2026-11-30 M4/T1 Done — `make load-all-10k DURATION=30s` → rc 0; per service k6 achieved req/s / failed / dropped: python 2,804 / 9.0% / 212,287, node 9,296 / 0% / 9,116, go 9,306 / 0% / 8,799, rust 9,319 / 0% / 8,418; Prometheus increase vs k6 count within 3% for all four (python −2.1%, others +2.8–2.9%); `make load-10k DURATION=30s` (Python alone, host k6) → 2,936 req/s, so all-at-once Python is −4.5% (limit 10%); `make load-all-50k DURATION=20s` → rc 0, vus_max 8000 (4 × 2000 cap), achieved python 2,083, node 14,005, go 14,812, rust 14,739 req/s, 0% failed except python 1.8%; CPU avg/max: k6 321/449% at 10k and 492/536% at 50k (cap 600%), python ~100–110%, node 38–47%, go 24–37%, rust 15–26%; k6 limit stated: at 50k node/go/rust stall at ~14–15k/s with all VUs busy while using < 50% of their core, so the load path (k6 on 6 CPUs plus Docker networking), not the services, is the limit; at 10k k6 was below its CPU cap but node/go/rust still dropped ~3% with p95 ~100 ms against sub-ms medians, so the load path is partly limiting there too (committed)
+- 2026-11-30 M4 branch plan/multi-runtime/m4 → main, PR https://github.com/rajasekarm/runtime-benchmarking/pull/10
+- 2026-11-30 M4 Demo passed — `make load-all-10k DURATION=40s` → rc 0; board queries over 20 s mid-run: req/s python 2,360, node 9,779, go 9,783, rust 9,778; CPU cores 0.98 / 0.33 / 0.21 / 0.16; CPU ms/req 0.41 / 0.033 / 0.022 / 0.016; peak RSS 150.5 / 69.0 / 48.8 / 60.9 MB; service-side P95 python 482 ms, others < 0.5 ms; Python flattens at its core while the others stay below a third of a core; `make load-all-50k` per-service results recorded under M4/T1 (load path is the limit there, Proposed R8); auto-continued; accepted by user 2026-11-30 ("merge PR 10")

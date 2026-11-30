@@ -35,6 +35,16 @@ services:
     cpus: 1
     mem_limit: 1g
 
+  # load-all-* only (D8): `docker compose run --rm k6 ...`; the profile keeps `up -d` from starting it
+  k6:
+    image: grafana/k6:2.0.0
+    profiles: ["load"]
+    cpus: 6
+    ulimits:
+      nofile: 65536
+    volumes:
+      - ./load/k6:/scripts:ro
+
   prometheus:
     image: prom/prometheus:v3.7.3
     ports: ["127.0.0.1:9090:9090"]

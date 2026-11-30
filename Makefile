@@ -5,9 +5,12 @@ DURATION ?= 60s
 MODE ?= minimal
 PAYLOAD_KB ?= 4
 CYCLIC ?= false
-K6 = k6 run -e DURATION=$(DURATION) -e MODE=$(MODE) -e PAYLOAD_KB=$(PAYLOAD_KB) -e CYCLIC=$(CYCLIC)
+K6_ENV = -e DURATION=$(DURATION) -e MODE=$(MODE) -e PAYLOAD_KB=$(PAYLOAD_KB) -e CYCLIC=$(CYCLIC)
+K6 = k6 run $(K6_ENV)
+# all four services at once, k6 in compose (D8)
+K6_ALL = docker compose run --rm k6 run $(K6_ENV)
 
-.PHONY: run-python test-python calibrate-python load-1k load-10k load-50k load-gc test-contract
+.PHONY: run-python test-python calibrate-python load-1k load-10k load-50k load-gc load-all-10k load-all-50k test-contract
 
 run-python:
 	cd $(PY) && uv run uvicorn app.main:app --port 8001
@@ -37,3 +40,9 @@ load-gc: PAYLOAD_KB = 16
 load-gc: CYCLIC = true
 load-gc:
 	$(K6) -e RPS=5 load/k6/messages.js
+
+load-all-10k:
+	$(K6_ALL) -e RPS=10000 /scripts/all.js
+
+load-all-50k:
+	$(K6_ALL) -e RPS=50000 /scripts/all.js
