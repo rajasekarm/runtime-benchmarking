@@ -7,13 +7,17 @@ PAYLOAD_KB ?= 4
 CYCLIC ?= false
 K6 = k6 run -e DURATION=$(DURATION) -e MODE=$(MODE) -e PAYLOAD_KB=$(PAYLOAD_KB) -e CYCLIC=$(CYCLIC)
 
-.PHONY: run-python test-python calibrate-python load-1k load-10k load-50k load-gc
+.PHONY: run-python test-python calibrate-python load-1k load-10k load-50k load-gc test-contract
 
 run-python:
 	cd $(PY) && uv run uvicorn app.main:app --port 8001
 
 test-python:
 	uv run --project $(PY) pytest $(PY)/tests
+
+# black-box R1 contract against any service: BASE_URL=http://localhost:8001 make test-contract
+test-contract:
+	uv run --project $(PY) pytest tests/contract
 
 calibrate-python:
 	cd $(PY) && uv run python -m app.main

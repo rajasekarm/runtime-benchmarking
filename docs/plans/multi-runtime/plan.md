@@ -39,8 +39,8 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 
 | Task | Do | Req | Files | Depends | Verify | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | Black-box contract test that runs the R1 cases against any `BASE_URL` | R1 | `tests/contract/test_messages.py` (new), `Makefile` | None | `BASE_URL=http://localhost:8001 make test-contract` → all pass against Python; pointing it at a closed port → fails with connection errors, not passes | Ready |
-| T2 | Node service (Fastify) with `minimal` and `alloc`, `/health`, and the R2 metrics | R1, R2 | `services/node/` (new) | T1 | `cd services/node && npm test` → passes; with it running on 8002, `BASE_URL=http://localhost:8002 make test-contract` → all pass; `curl -s localhost:8002/metrics` contains the three R2 names and `le="0.0005"` | Draft |
+| T1 | Black-box contract test that runs the R1 cases against any `BASE_URL` | R1 | `tests/contract/test_messages.py` (new), `Makefile` | None | `BASE_URL=http://localhost:8001 make test-contract` → all pass against Python; pointing it at a closed port → fails with connection errors, not passes | Done |
+| T2 | Node service (Fastify) with `minimal` and `alloc`, `/health`, and the R2 metrics | R1, R2 | `services/node/` (new) | T1 | `cd services/node && npm test` → passes; with it running on 8002, `BASE_URL=http://localhost:8002 make test-contract` → all pass; `curl -s localhost:8002/metrics` contains the three R2 names and `le="0.0005"` | Ready |
 | T3 | "Runtimes" board with the five R4 panels, queried by `job` | R4 | `observability/grafana/dashboards/runtimes.json` (new) | None | `curl -s 'localhost:3002/api/search?type=dash-db'` (no credentials) lists `runtimes`; every expression, `$__rate_interval`→`1m`, returns a non-empty result with only Python running; request expressions all match `route="/v1/messages"` | Ready |
 | T4 | Compose service `node` (1 CPU, 1 GiB, 8002) and Prometheus job `node` | R3, R6 | `docker-compose.yml`, `observability/prometheus/prometheus.yml` | T2, T3 | `docker compose up -d` → `docker inspect` on node shows NanoCpus 1000000000 and Memory 1073741824; Prometheus targets `node up 1s`; `make load-1k DURATION=30s BASE_URL=http://localhost:8002` → 0 failed, board throughput for node ≈ 1,000/s (±5%); `docker compose stop node` → target `down`, board shows no node line, no panel error | Draft |
 
@@ -76,11 +76,11 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 
 | Task | Do | Req | Files | Depends | Verify | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | k6 script with one scenario per service (own rate, VU cap, tags) and `make load-all-10k`, `load-all-50k` | R5 | `load/k6/all.js` (new), `Makefile` | M3/T1 | `make load-all-10k DURATION=30s` → k6 finishes; summary has achieved req/s, dropped iterations and failure rate per service; each service's board throughput is within 5% of its k6 achieved rate; Python's achieved rate is not lower than in a Python-only `make load-10k` run of the same length by more than 10%; k6 process CPU recorded; `make load-all-50k DURATION=20s` → k6 finishes, VUs per service ≤ cap | Draft |
+| T1 | k6 script with one scenario per service (own rate, VU cap, tags) and `make load-all-10k`, `load-all-50k` | R5 | `load/k6/all.js` (new), `Makefile`, `docker-compose.yml` | M3/T1 | `make load-all-10k DURATION=30s` → k6 finishes; summary has achieved req/s, dropped iterations and failure rate per service; each service's board throughput is within 5% of its k6 achieved rate; Python's achieved rate is not lower than in a Python-only `make load-10k` run of the same length by more than 10%; k6 process CPU recorded; `make load-all-50k DURATION=20s` → k6 finishes, VUs per service ≤ cap | Draft |
 
 ### M4/T1 notes
 
-- **Open:** where k6 runs (Q1). Offered load is 40k–200k req/s total; through OrbStack's host→VM port forwarding, k6 or the forwarder may cap out before Go and Rust do. T1 stays Draft until decided.
+- **Approach:** k6 runs in compose (D8), e.g. a `k6` service under a profile so `docker compose up -d` does not start it; `make load-all-*` runs it with `docker compose run`. The single-target presets keep running k6 on the host.
 - **Edge cases:** `cpus: 1` is a time quota, not a pinned core; the four services can land on efficiency or performance cores and compete for memory bandwidth, so "at once" numbers are compared with one-at-a-time runs (R6) before drawing conclusions.
 
 ## Done when
@@ -102,12 +102,14 @@ Input (user, chat 2026-11-30): "Plan the same service in nodejs. I wanted to see
 - D4: frameworks: Fastify (Node), stdlib `net/http` (Go), axum + tokio (Rust); each is the common choice for a JSON API in its language, so framework cost is part of what is measured (user delegated, 2026-11-30).
 - D5: each service 1 CPU / 1 GiB, one process; parity checked by one black-box contract test run by URL against every service (user delegated, 2026-11-30).
 - D6: CPU and RSS share one panel on two y-axes (the user's "4 box"), plus a fifth panel, CPU ms per request, which the learning experiment reads (user agreed, 2026-11-30).
+- D8: for `load-all-*`, k6 runs as a compose service on the Docker network with a CPU limit of 6, targeting the services by name, because at 40k–200k req/s total the host→VM port forwarder is a likely bottleneck and in compose k6's CPU is capped and visible; resolves Q1 (user delegated, 2026-11-30: "complete all milestone", after "what ever required").
 - D7: the all-at-once run (R5) is the user's request; one-at-a-time runs stay available (R6) to check whether running together changed the numbers (user, 2026-11-30: "see the difference all at once").
 
 ## Open questions
 
-- Q1: where k6 runs for `load-all-*`: on the host Mac (today's D5 in the observability plan; traffic goes through OrbStack port forwarding) or as a compose service on the Docker network with its own CPU limit (e.g. 6 CPUs, leaving 4 for the services and 4 for Prometheus, Grafana and the VM). Recommendation: compose with a CPU limit, because at 40k–200k req/s the host→VM forwarder is a likely bottleneck and in compose k6's CPU is capped and visible. Blocks: R5, M4/T1.
+None.
 
 ## Progress
 
-- Not started
+- 2026-11-30 Q1 resolved as D8 (k6 in compose for load-all); run started in auto mode on branch plan/multi-runtime/m1
+- 2026-11-30 M1/T1 Done — `BASE_URL=http://localhost:8001 make test-contract` → 19 passed; `BASE_URL=http://localhost:8999 make test-contract` → 19 failed (ConnectError) (committed)
