@@ -7,7 +7,6 @@
     "test": "node --test"
   },
   "dependencies": {
-    "fastify": "5.12.8",
     "prom-client": "15.1.3"
   }
 }
