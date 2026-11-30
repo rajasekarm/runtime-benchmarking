@@ -33,11 +33,11 @@ M1/T1 → M1/T2 → M1/T3 → M1/T4 → M1/T5 → M1/T6 → M1/T7
 | Task | Do | Req | Files | Depends | Verify | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | T1 | Baseline: measure the current framework services at 3,000 req/s | R3 | none (results in Progress) | None | Progress has, per service, achieved req/s, failed %, CPU cores and CPU ms/req over 40 s at 3,000 req/s | Done |
-| T2 | Python thin: raw ASGI app, stdlib json, hand-written validation, direct timer; tests run without FastAPI | R1, R2 | `services/python/app/main.py`, `services/python/pyproject.toml`, `services/python/uv.lock`, `services/python/tests/` | T1 | `make test-python` → pass; `fastapi` and `pydantic` absent from the runtime dependencies in `uv.lock`; rebuilt container passes `BASE_URL=http://localhost:8001 make test-contract` (19 passed); `/metrics` still has `python_gc_pause_seconds` and `python_allocated_blocks` | Draft |
+| T2 | Python thin: raw ASGI app, stdlib json, hand-written validation, direct timer; tests run without FastAPI | R1, R2 | `services/python/app/main.py`, `services/python/pyproject.toml`, `services/python/uv.lock`, `services/python/tests/`, `services/python/Dockerfile` | T1 | `make test-python` → pass; `fastapi` and `pydantic` absent from the runtime dependencies in `uv.lock`; rebuilt container passes `BASE_URL=http://localhost:8001 make test-contract` (19 passed); `/metrics` still has `python_gc_pause_seconds` and `python_allocated_blocks` | Done |
 | T3 | Node thin: `node:http`, `JSON.parse`/`stringify`, hand-written validation, prom-client | R1, R2 | `services/node/` | T2 | `cd services/node && npm test` → pass; `fastify` absent from `package.json`; rebuilt container passes contract (19 passed) on 8002 | Draft |
 | T4 | Go: typed response structs, same validation order, direct timer | R1, R2 | `services/go/` | T3 | `go vet ./... && go test ./...` → ok; no `map[string]any` in the response path; contract (19 passed) on 8003; `go_sched_gomaxprocs_threads 1` | Draft |
 | T5 | Rust thin: hyper + hyper-util (no axum), serde Serialize response struct, direct timer | R1, R2 | `services/rust/` | T4 | `cargo test` in Docker → pass; `axum` absent from `Cargo.toml`; contract (19 passed) on 8004; log shows 1 worker thread | Draft |
-| T6 | Re-measure: 3,000 req/s per service, plus the R4 ceiling steps | R3, R4 | none (results in Progress) | T5 | Progress has the thin 3,000 req/s row per service next to T1's, and the step results with k6 CPU and a "k6 limit" note where it applies | Draft |
+| T6 | Re-measure: 3,000 req/s per service, plus the R4 ceiling steps | R3, R4 | none (results in Progress) | T5 | Progress has the thin 3,000 req/s row per service next to T1's, plus framework Python (main) with `--no-access-log` (D4), and the step results with k6 CPU and a "k6 limit" note where it applies | Draft |
 | T7 | README: thin-runtime results next to the framework results, setup and caveats | R5 | `README.md` | T6 | README has a "Runtime only (thin)" section with the 3,000 req/s table (framework against thin), the ceilings, and the setup per language; every number matches Progress | Draft |
 
 ### M1/T2 notes
@@ -66,6 +66,8 @@ M1/T1 → M1/T2 → M1/T3 → M1/T4 → M1/T5 → M1/T6 → M1/T7
 - D2: replace the services in place. The framework numbers stay in the README as the "framework stacks" result (default proposed 2026-11-30, not objected to).
 - D3: measure at a fixed 3,000 req/s for the equal comparison, because under saturation CPU per request inflates (README finding 1). Ceilings are stepped separately (default proposed 2026-11-30).
 
+- D4: Python runs uvicorn with `--no-access-log`, because uvicorn logged one line per request and no other service logs per request (found during M1/T2 in the container logs). The T1 framework number for Python therefore includes access logging, so T6 also re-measures the framework Python image (built from `main`) with `--no-access-log` (decided by the runner, 2026-11-30).
+
 ## Open questions
 
 None.
@@ -73,3 +75,4 @@ None.
 ## Progress
 
 - 2026-11-30 M1/T1 Done — framework services, one at a time, k6 `docker run` 9 CPUs, 3,000 req/s for 60 s, CPU from Prometheus over the middle 40 s: python 3,000 req/s, 0% failed, k6 p95 3.67 ms, 0.669 cores, **0.223 CPU ms/req**; node 3,000, 0%, 1.77 ms, 0.244 cores, **0.081**; go 3,000, 0%, 1.71 ms, 0.182 cores, **0.061**; rust 3,000, 0%, 1.54 ms, 0.100 cores, **0.033** (committed)
+- 2026-11-30 M1/T2 Done — `make test-python` → 28 passed; `uv tree --no-dev` → only prometheus-client and uvicorn[standard] (fastapi, pydantic removed from uv.lock); rebuilt container with `--no-access-log` (D4): `BASE_URL=http://localhost:8001 make test-contract` → 19 passed, 0 per-request log lines; `/metrics` still has `python_gc_pause_seconds_count` and `python_allocated_blocks` (committed)
